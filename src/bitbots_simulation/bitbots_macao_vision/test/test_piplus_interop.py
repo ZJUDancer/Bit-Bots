@@ -17,10 +17,7 @@ class PiPlusInteropTest(unittest.TestCase):
         joints = "".join(f"(HJ (n {joint.sensor})(ax 0)(vx 0)(tau 0.5))" for joint in JOINTS)
         return (
             "(time (now 12.34))(quat (n torso_quat)(q 1 0 0 0))"
-            "(GYR (n torso_gyro)(rt 0 0 0))(ACC (n torso_acc)(a 0 0 9.81))"
-            + joints
-            + "(HJ (n q_tj1)(ax 0)(vx 0)(tau 0))"
-            + see
+            "(GYR (n torso_gyro)(rt 0 0 0))(ACC (n torso_acc)(a 0 0 9.81))" + joints + see
         )
 
     def test_same_packet_same_timestamp_without_sensor_loss(self):

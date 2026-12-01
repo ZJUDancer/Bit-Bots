@@ -1,5 +1,7 @@
 # 澳门赛适配交接（2026-12-02）
 
+> 本页记录原审计分支的验收。当前 PiPlus 已迁移到 Bit-Bots 原生物理模型，启动与验收要求见 [PiPlus 联合启动](src/bitbots_simulation/bitbots_macao_vision/README.piplus-integration.md)。
+
 ## 先看结论
 
 请从 **`feat/macao-integration-audit`** 接手。运行时修复提交是 **`e13256c2c`**；本文件所在的后续文档提交不改变运行代码。先记录 `git rev-parse HEAD`，再开始新功能分支。

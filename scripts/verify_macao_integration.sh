@@ -34,7 +34,7 @@ for index, path in enumerate(sys.argv[1:]):
     children = [joint.find('child').get('link') for joint in joints]
     assert len(children) == len(set(children)), 'Duplicate TF child in expanded URDF'
     names = {joint.get('name') for joint in joints}
-    assert ('waist_yaw_joint' in names) == (index == 1)
+    assert 'waist_yaw_joint' not in names
     assert ('dancer_camera_optical_joint' in names) == (index == 1)
 print('Both actual xacro expansions passed structural checks')
 PY

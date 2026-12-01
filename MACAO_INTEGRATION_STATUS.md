@@ -1,5 +1,7 @@
 # 澳门赛整合状态：先核对，再继续分工
 
+> 本页记录原审计分支的验收。当前 PiPlus 已迁移到 Bit-Bots 原生物理模型，启动与验收要求见 [PiPlus 联合启动](src/bitbots_simulation/bitbots_macao_vision/README.piplus-integration.md)。
+
 本轮只审查和修复已有接线，不新增裁判、行为、定位或踢球功能。
 这是候选联调基线，不是“全部正确”或“已跑通比赛”的验收声明。
 

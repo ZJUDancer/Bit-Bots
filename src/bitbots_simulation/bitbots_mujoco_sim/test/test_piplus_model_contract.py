@@ -1,6 +1,5 @@
 """Check the actual model boundary, not just agreement of encoder and decoder."""
 
-import json
 import math
 import os
 import xml.etree.ElementTree as ET
@@ -10,61 +9,13 @@ import numpy as np
 import pytest
 from bitbots_mujoco_sim.rcssservermj_piplus import (
     JOINTS,
-    SHOULDER_PITCH_TURNS,
     MotorCommands,
     joint_feedback,
-    server_position,
 )
-from bitbots_mujoco_sim.rcssservermj_protocol import MotionPerception
+from bitbots_mujoco_sim.rcssservermj_protocol import parse_motion_perception
 
 PACKAGE = Path(__file__).parents[1]
 REPOSITORY = PACKAGE.parents[2]
-
-
-def test_references_are_taken_from_the_native_model_contract():
-    tree = ET.parse(PACKAGE / "xml" / "pi_plus.xml")
-    native = {joint.get("name"): float(joint.get("ref", "0")) for joint in tree.findall(".//joint[@name]")}
-    for joint in JOINTS:
-        assert joint.reference == native[joint.name]
-
-
-def test_reference_pose_feedback_and_command_roundtrip():
-    sample = MotionPerception(
-        0,
-        {joint.sensor: (0.0, 0.0) for joint in JOINTS} | {"q_tj1": (0.0, 0.0)},
-        (1.0, 0.0, 0.0, 0.0),
-        (0.0, 0.0, 0.0),
-        (0.0, 0.0, 9.81),
-    )
-    positions, _, _ = joint_feedback(sample)
-    assert positions == [joint.reference for joint in JOINTS]
-    for joint, position in zip(JOINTS, positions, strict=True):
-        assert server_position(joint, position) == pytest.approx(0.0)
-
-
-def test_walkready_animation_uses_the_short_legal_shoulder_path():
-    # Start from the measured neutral pose, on the same turn as the real animation.
-    path = REPOSITORY / "src/bitbots_robot/piplus_animations/animations/misc/walkready.json"
-    goals = json.loads(path.read_text())["keyframes"][0]["goals"]
-    for joint in JOINTS:
-        if joint.name not in SHOULDER_PITCH_TURNS:
-            continue
-        start = joint.reference + SHOULDER_PITCH_TURNS[joint.name]
-        finish = math.radians(goals[joint.name])
-        positions = [server_position(joint, position) for position in np.linspace(start, finish, 101)]
-        assert positions[0] == pytest.approx(0.0)
-        assert all(-4.18 <= position <= 1.04 for position in positions)
-        assert max(abs(b - a) for a, b in zip(positions, positions[1:], strict=False)) < 0.05
-        assert positions[-1] == pytest.approx(-math.pi, abs=1e-5)
-
-
-def test_impossible_shoulder_target_rejected_without_overwriting_previous_command():
-    joint = next(joint for joint in JOINTS if joint.name == "l_shoulder_pitch_joint")
-    commands = MotorCommands({item.name: (3.0, 0.2) for item in JOINTS}, 0.25, (10.0, 0.5))
-    commands.update([joint.name], [joint.reference], [], [], 0.0)
-    with pytest.raises(ValueError, match="no equivalent"):
-        commands.update([joint.name], [joint.reference + 1.5], [], [], 0.1)
-    assert "(lae1 0 0 3 0.2 0)" in commands.reply(0.1)
 
 
 @pytest.fixture
@@ -128,32 +79,61 @@ def urdf_transforms(mujoco, joints, angles):
     return transforms
 
 
-def test_server_axes_and_references_match_transport_mapping(models):
+def test_server_preserves_native_dynamics_and_protocol_joint_coordinates(models):
     mujoco, server, native = models
-    server_data, native_data = mujoco.MjData(server), mujoco.MjData(native)
-    mujoco.mj_forward(server, server_data)
-    mujoco.mj_forward(native, native_data)
+    assert server.njnt == native.njnt == len(JOINTS) + 1
+    assert server.nu == 3 * len(JOINTS)
+    assert server.nexclude == native.nexclude
+    for name in (
+        "body_mass",
+        "body_inertia",
+        "body_ipos",
+        "body_iquat",
+        "body_pos",
+        "body_quat",
+        "jnt_axis",
+        "jnt_range",
+        "jnt_actfrcrange",
+        "qpos0",
+        "dof_damping",
+        "dof_armature",
+        "dof_frictionloss",
+        "geom_pos",
+        "geom_quat",
+        "geom_size",
+        "geom_friction",
+        "geom_contype",
+        "geom_conaffinity",
+    ):
+        np.testing.assert_allclose(getattr(server, name), getattr(native, name), err_msg=name)
+    data = mujoco.MjData(server)
+    mujoco.mj_forward(server, data)
+    commands = MotorCommands({joint.name: (3.0, 0.2) for joint in JOINTS}, 0.25)
+    hinges = []
     for joint in JOINTS:
-        server_joint, native_joint = server.joint(joint.name), native.joint(joint.name)
-        np.testing.assert_allclose(
-            server_data.xaxis[server_joint.id] * joint.direction, native_data.xaxis[native_joint.id], atol=1e-8
-        )
-        assert joint.reference == native.qpos0[native_joint.qposadr[0]]
-    imu_site = server.site("torso")
-    np.testing.assert_allclose(server.site_pos[imu_site.id], 0, atol=1e-12)
-    assert server.body(server.site_bodyid[imu_site.id]).name == "torso"
+        coordinate = data.qpos[server.joint(joint.name).qposadr[0]]
+        assert data.sensor(joint.sensor).data[0] == coordinate
+        assert data.actuator(joint.actuator + "_pos").length[0] == coordinate
+        hinges.append(f"(HJ (n {joint.sensor})(ax {math.degrees(coordinate)})(vx 0))")
+    packet = "(time (now 0))(quat (n torso_quat)(q 1 0 0 0))"
+    packet += "(GYR (n torso_gyro)(rt 0 0 0))(ACC (n torso_acc)(a 0 0 9.81))"
+    positions, _, _ = joint_feedback(parse_motion_perception(packet + "".join(hinges)))
+    commands.update([joint.name for joint in JOINTS], positions, [], [], 0.0)
+    for joint, position in zip(JOINTS, positions, strict=True):
+        assert f"({joint.actuator} {math.degrees(position):.9g} 0 3 0.2 0)" in commands.reply(0.0)
+    assert server.body(server.site_bodyid[server.site("torso").id]).name == "torso"
 
 
-@pytest.mark.parametrize("waist", [-0.3, 0.0, 0.3])
-def test_camera_tf_matches_actual_server_with_head_and_waist_motion(models, waist):
+@pytest.mark.parametrize("scale", [-0.05, 0.0, 0.05])
+def test_camera_tf_matches_actual_server_with_joint_motion(models, scale):
     mujoco, server, _ = models
     data = mujoco.MjData(server)
-    angles = {"waist_yaw_joint": waist}
+    angles = {}
     for index, joint in enumerate(JOINTS):
-        position = 0.05 * math.sin(index + 1)
-        data.qpos[server.joint(joint.name).qposadr[0]] = position
-        angles[joint.name] = joint.reference + joint.direction * position
-    data.qpos[server.joint("waist_yaw_joint").qposadr[0]] = waist
+        address = server.joint(joint.name).qposadr[0]
+        position = server.qpos0[address] + scale * math.sin(index + 1)
+        data.qpos[address] = position
+        angles[joint.name] = position
     mujoco.mj_forward(server, data)
     tf = urdf_transforms(mujoco, selected_urdf_joints(True), angles)
     camera = server.site("camera").id
@@ -172,7 +152,8 @@ def test_camera_tf_matches_actual_server_with_head_and_waist_motion(models, wais
         np.testing.assert_allclose(tf[link][:3, :3], data.xmat[body].reshape(3, 3), atol=1e-5)
 
 
-def test_native_urdf_does_not_gain_a_waist():
-    joints = selected_urdf_joints(False)
+@pytest.mark.parametrize("symbolic", [False, True])
+def test_urdf_does_not_gain_a_waist(symbolic):
+    joints = selected_urdf_joints(symbolic)
     assert not any(joint.get("name") == "waist_yaw_joint" for joint in joints)
     assert any(joint.get("name") == "torso_joint" for joint in joints)

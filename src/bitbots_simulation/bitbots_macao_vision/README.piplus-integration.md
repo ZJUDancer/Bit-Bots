@@ -9,7 +9,7 @@
 不意味着队友删除了视觉成果。
 
 本整合分支基于新运动分支，择取视觉适配和球滤波检查提交，再增加最小接线。
-运动超时、启动姿态保护、关节映射及策略逻辑保持队友的实现。原来的两位同学分支均未修改。
+运动超时、启动姿态保护及策略逻辑沿用审计分支的实现。
 
 ## 一个机器人、一条连接
 
@@ -37,7 +37,13 @@
 只能指定一个仿真时钟来源，其他连接应设置 `publish_clock:=false`。这不等于已支持多机器人：
 整队运行还需由集成负责人统一配置各机器人 namespace、TF frame 名及动作/服务名，验证隔离后再启用。
 
-在项目 Linux Pixi 工作区先构建相应包及依赖，启动团队指定的服务器与所需 ROS 通信后执行：
+启动包含新版 `resources/robots/PiPlus/robot.xml`、对应网格和关节重置改动的 Dancer Server。
+客户端仍使用 `(init PiPlus ...)`。新版服务端使用 Bit-Bots 原生关节树和物理参数，
+沿用 Dancer 的 HJ、IMU 和电机命名。线上的关节目标与反馈使用原生绝对关节角，
+客户端按单位转换后把同一份 `joint_states` 提供给运动、动画和 TF。
+旧版服务端仍带腰关节，会被新版客户端判为模型不匹配。
+
+在项目 Linux Pixi 工作区先构建相应包及依赖，再启动联合入口。
 
 ```bash
 pixi run -e default build --packages-up-to bitbots_macao_vision bitbots_hcm bitbots_animation_server bitbots_rl_motion --parallel-workers 2
@@ -48,10 +54,8 @@ pixi run -e default ros2 launch bitbots_macao_vision piplus_motion_vision.launch
 这个入口启动真实运动策略，仿真机器人会执行 HCM 的准备动作，随后消费运动指令。
 仅用于仿真；它不启动真实机器人硬件。
 
-相机 frame 使用旧联调分支已经提供的 `dancer_camera_optical_frame`，相机固定变换也复用该分支。
-本轮已对照服务器 PiPlus 模型检查几何，补上原骨架缺少的腰部/胸部链，并使用实际腰部反馈。
-转头和转腰时的相机 FK 已离线验证；实际 xacro 展开与 ROS TF 联调仍需 Linux 验收。
-机器人模型默认不启用这个仿真分支，只有本联合入口显式启用。
+联合入口启用 `dancer_camera`，将 `dancer_camera_optical_frame` 挂在原生 `camera_link` 下，
+位姿对应 Server 的 `camera` site 和 `rgbd` 相机。普通机器人描述沿用默认的相机配置。
 若外部已有 `robot_state_publisher`，设置 `publish_robot_description:=false`，并确认外部模型
 已启用同一相机分支；不要生成重复 TF。
 
@@ -59,7 +63,7 @@ pixi run -e default ros2 launch bitbots_macao_vision piplus_motion_vision.launch
 
 - 新运动连接完整转发感知文本，视觉读取同周期 See 和仿真时间。
 - 视觉只消费 ROS topic；本节点仍不拥有连接、时钟和运动。
-- robot_state_publisher 将关节反馈转换成动态头部 TF，加上复用的相机固定变换。
+- robot_state_publisher 将关节反馈转换成动态头部 TF，加上与原生 MuJoCo 相机对齐的固定变换。
 - 稀疏交点定位输入仍默认关闭。
 - 球滤波检查与视野保护代码已带入，可按球滤波包的 `README.ball_chain.md` 继续验收。
 
