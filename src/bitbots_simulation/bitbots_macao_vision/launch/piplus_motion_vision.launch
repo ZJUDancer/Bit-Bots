@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="host" default="127.0.0.1"/>
+  <arg name="port" default="60000"/>
+  <arg name="team" default="BitBots"/>
+  <arg name="player_number" default="1"/>
+  <arg name="startup_hold_timeout" default="10.0"/>
+  <arg name="walk_cmd_vel_timeout" default="0.5"/>
+  <arg name="publish_robot_description" default="true" description="Disable if another launch already owns robot_state_publisher"/>
+  <arg name="publish_sparse_line_cloud" default="false"/>
+
+  <include file="$(find-pkg-share bitbots_mujoco_sim)/launch/rcssservermj_policy.launch.py">
+    <arg name="host" value="$(var host)"/>
+    <arg name="port" value="$(var port)"/>
+    <arg name="team" value="$(var team)"/>
+    <arg name="player_number" value="$(var player_number)"/>
+    <arg name="startup_hold_timeout" value="$(var startup_hold_timeout)"/>
+    <arg name="walk_cmd_vel_timeout" value="$(var walk_cmd_vel_timeout)"/>
+    <arg name="enable_symbolic_vision" value="true"/>
+  </include>
+
+  <node if="$(var publish_robot_description)" pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
+    <param name="use_sim_time" value="true"/>
+    <param name="robot_description" value="$(command '$(find-exec xacro) $(find-pkg-share piplus_description)/urdf/pi_plus_22dof.urdf.xacro dancer_camera:=true')"/>
+  </node>
+  <node pkg="bitbots_macao_vision" exec="vision_adapter" output="screen">
+    <param name="use_sim_time" value="true"/>
+    <param name="frame_id" value="dancer_camera_optical_frame"/>
+    <param name="publish_sparse_line_cloud" value="$(var publish_sparse_line_cloud)"/>
+  </node>
+</launch>

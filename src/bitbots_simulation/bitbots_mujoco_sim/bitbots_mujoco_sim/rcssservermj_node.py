@@ -18,6 +18,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import String
 
 from bitbots_msgs.msg import JointCommand
 from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, MotorCommands, joint_feedback
@@ -74,6 +75,8 @@ class RcssServerMotion(Node):
         self._clock = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
         self._joints = self.create_publisher(JointState, "joint_states", 1)
         self._imu = self.create_publisher(Imu, "imu/data", 1)
+        symbolic_vision = self.declare_parameter("enable_symbolic_vision", False).value
+        self._raw_perceptions = self.create_publisher(String, "rcss/perception_raw", 5) if symbolic_vision else None
         self.create_subscription(JointCommand, "joint_command", self._on_command, 10)
 
     def _on_command(self, command: JointCommand) -> None:
@@ -162,6 +165,9 @@ class RcssServerMotion(Node):
                     self.get_logger().warning("Server clock went backwards. Releasing previous motor targets.")
                 last_sample_ns = sample.time_ns
                 self._publish(sample, positions, velocities, efforts)
+                if self._raw_perceptions is not None:
+                    # Forward the same complete packet and timestamp; vision owns no second TCP connection.
+                    self._raw_perceptions.publish(String(data=packet))
                 self._send_reply(connection, valid_feedback=not time_reversed)
 
 

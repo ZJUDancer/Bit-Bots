@@ -1,5 +1,7 @@
 # 澳门赛视觉适配
 
+新 PiPlus 运动分支的联合入口与协作边界见 [README.piplus-integration.md](README.piplus-integration.md)。
+
 将澳门赛服务器 `See` 符号观测转换成 Bit-Bots 视觉消息。纯转换入口为
 `bitbots_macao_vision.mapping.convert(raw_text)`；ROS 入口为 `vision_adapter`。
 

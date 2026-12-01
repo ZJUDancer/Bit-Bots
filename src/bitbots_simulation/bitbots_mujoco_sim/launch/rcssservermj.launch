@@ -5,6 +5,7 @@
   <arg name="team" default="BitBots" description="Team name on the simulation server"/>
   <arg name="player_number" default="1" description="Player number within the simulation team"/>
   <arg name="publish_clock" default="true" description="Publish server time to /clock in this ROS domain"/>
+  <arg name="enable_symbolic_vision" default="false" description="Forward complete perceptions to the visual adapter"/>
   <arg name="startup_hold_timeout" default="0.0" description="Seconds to hold the first measured pose while waiting for joint_command; zero disables the hold"/>
 
   <node pkg="bitbots_mujoco_sim" exec="rcssservermj_motion" name="rcssservermj_motion" output="screen">
@@ -13,6 +14,7 @@
     <param name="team" value="$(var team)"/>
     <param name="player_number" value="$(var player_number)"/>
     <param name="publish_clock" value="$(var publish_clock)"/>
+    <param name="enable_symbolic_vision" value="$(var enable_symbolic_vision)" type="bool"/>
     <param name="startup_hold_timeout" value="$(var startup_hold_timeout)" type="float"/>
   </node>
 </launch>
