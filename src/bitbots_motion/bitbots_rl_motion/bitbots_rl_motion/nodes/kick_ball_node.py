@@ -1,8 +1,8 @@
 import numpy as np
 import rclpy
-from rclpy.executors import MultiThreadedExecutor
-
 from bitbots_msgs.msg import JointCommand
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+
 from bitbots_rl_motion.handlers.gravity_handler import GravityHandler
 from bitbots_rl_motion.handlers.gyro_handler import GyroHandler
 from bitbots_rl_motion.handlers.joint_handler import JointHandler
@@ -116,6 +116,9 @@ def main():
 
     try:
         executor.spin()
+    except (ExternalShutdownException, KeyboardInterrupt):
+        pass
     finally:
+        executor.shutdown()
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()

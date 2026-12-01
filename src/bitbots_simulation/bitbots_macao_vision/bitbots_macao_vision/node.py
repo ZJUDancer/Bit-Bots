@@ -5,6 +5,7 @@ import struct
 import time
 
 import rclpy
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import PointCloud2, PointField
 from soccer_vision_3d_msgs.msg import Ball, BallArray, MarkingArray, MarkingIntersection
@@ -162,10 +163,14 @@ class VisionAdapter(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = VisionAdapter()
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
+        while rclpy.ok():
+            executor.spin_once(timeout_sec=0.1)
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        executor.shutdown()
         node.destroy_node()
         rclpy.try_shutdown()
