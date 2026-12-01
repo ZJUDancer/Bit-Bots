@@ -7,6 +7,8 @@
 This git repository contains all RoboCup-related code and documentation from the Hamburg Bit-Bots team.
 All code is written as individual ROS 2 packages.
 
+ZJUDancer 澳门赛当前分支、框架、启动与待办请先看 [接手说明](MACAO_HANDOFF.md)。
+
 <p align="center">
   <img width="30%" src="logo.png" alt="Bit-Bots Logo" />
 </p>

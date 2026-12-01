@@ -17,7 +17,8 @@ pixi run -e default pytest -q \
   src/bitbots_simulation/bitbots_mujoco_sim/test/test_rcssservermj_ros_feedback.py \
   src/bitbots_simulation/bitbots_macao_vision/test \
   src/bitbots_world_model/bitbots_ball_filter/test/test_visibility.py \
-  src/bitbots_world_model/bitbots_ball_filter/test/test_ball_chain_ros.py
+  src/bitbots_world_model/bitbots_ball_filter/test/test_ball_chain_ros.py \
+  src/bitbots_world_model/bitbots_ball_filter/test/test_tf_buffer_lifecycle.py
 
 audit_temp="$(mktemp -d)"
 trap 'rm -f "$audit_temp/native.urdf" "$audit_temp/macao.urdf"; rmdir "$audit_temp"' EXIT

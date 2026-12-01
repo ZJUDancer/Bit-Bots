@@ -1,6 +1,6 @@
 # 与新 PiPlus 运动分支整合
 
-当前取舍、已修复问题与验收边界以 [整合状态](../../../MACAO_INTEGRATION_STATUS.md) 为准。
+接手先读 [最新交接](../../../MACAO_HANDOFF.md)，取舍过程见 [整合状态](../../../MACAO_INTEGRATION_STATUS.md)。
 
 ## 分支关系
 
@@ -80,10 +80,9 @@ pixi run -e default pytest \
   src/bitbots_world_model/bitbots_ball_filter/test/test_visibility.py
 ```
 
-这次 Windows 可运行纯协议、转换、视野及跨包测试并解析 XML/编译 Python 语法；
-上述针对性测试已全部通过。宿主机检查不替代项目 Linux Pixi 构建、测试和完整格式检查。
-完整 launch、xacro 展开、实际运动和新连接到视觉的 DDS 联调尚需 Linux Pixi 工作区验证。
-不要把之前不同客户端的实跑记录当作这个联合入口的验收证据。
+后续已完成 Linux Pixi 构建、真实 ROS 回归、xacro 展开与完整入口短测，并修复了运行时问题。
+最新结果和失败历史见交接文档；真实球可见性、TF 消费时序及长期稳定性仍未验收。
+不要把之前不同客户端的实跑记录或单次短测当作完整比赛证据。
 
 建议队友基于这条整合分支协作，或只择取最后的接线提交（前提是已包含视觉和球滤波提交）。
 合并前比较分支历史，避免把旧 Dancer 客户端作为第二个运动控制源一起启动。
