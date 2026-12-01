@@ -1,0 +1,6 @@
+macao_vision_adapter:
+  ros__parameters:
+    use_sim_time: true
+    input_topic: rcss/perception_raw
+    frame_id: rcss_camera_optical
+    publish_sparse_line_cloud: false
