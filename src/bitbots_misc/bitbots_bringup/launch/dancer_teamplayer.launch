@@ -39,7 +39,7 @@
         <arg name="ipm" value="$(var use_rgbd_vision)"/>
         <arg name="game_controller" value="$(var game_controller)"/>
         <arg name="path_planning" value="$(var path_planning)"/>
-        <arg name="dancer_camera" value="$(var vision)"/>
+        <arg name="dancer_camera" value="$(or $(var use_symbolic_vision) $(var use_rgbd_vision))"/>
         <arg name="animation_joint_states_topic" value="dancer/animation_joint_states"/>
     </include>
 </launch>
