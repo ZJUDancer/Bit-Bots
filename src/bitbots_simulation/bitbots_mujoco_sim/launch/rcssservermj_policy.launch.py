@@ -39,7 +39,7 @@ def generate_launch_description():
                 default_value="0.5",
                 description="Seconds without cmd_vel before the policy requests standing",
             ),
-            include("bitbots_animation_server", "animation.launch", sim="true"),
+            include("bitbots_animation_server", "animation.launch", sim="true", joint_states_topic="rcss/animation_joint_states"),
             include("bitbots_hcm", "hcm.launch", sim="true"),
             include(
                 "bitbots_rl_motion",
@@ -57,6 +57,7 @@ def generate_launch_description():
                 player_number=LaunchConfiguration("player_number"),
                 publish_clock=LaunchConfiguration("publish_clock"),
                 enable_symbolic_vision=LaunchConfiguration("enable_symbolic_vision"),
+                publish_animation_feedback="true",
                 startup_hold_timeout=LaunchConfiguration("startup_hold_timeout"),
             ),
         ]

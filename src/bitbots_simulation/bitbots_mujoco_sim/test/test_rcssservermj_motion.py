@@ -128,7 +128,7 @@ def test_bad_commands_are_atomic_and_invalid_feedback_releases_motor_targets(com
 
 
 def test_initial_pose_hold_ends_at_first_valid_command(commands):
-    positions = [math.radians(5)] * len(JOINTS)
+    positions = [joint.reference + joint.direction * math.radians(5) for joint in JOINTS]
     assert commands.hold_initial_pose(positions, now=0.0, duration=2.0)
     assert not commands.hold_initial_pose(positions, now=1.0, duration=2.0)
     assert "(he1 5 0 3 0.2 0)" in commands.reply(1.0)
@@ -146,7 +146,7 @@ def test_initial_pose_hold_ends_at_first_valid_command(commands):
 
 
 def test_initial_pose_hold_releases_on_missing_feedback_or_timeout(commands):
-    assert commands.hold_initial_pose([0.0] * len(JOINTS), now=0.0, duration=2.0)
+    assert commands.hold_initial_pose([joint.reference for joint in JOINTS], now=0.0, duration=2.0)
     commands.reply(0.0)
     assert "(he1 0 0 0 0 0)" in commands.reply(1.0, valid_feedback=False)
     assert commands.reply(1.1) == "(syn)"

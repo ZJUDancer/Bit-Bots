@@ -25,8 +25,13 @@
   <depend>ament_index_python</depend>
   <depend>python3-numpy</depend>
   <depend>python3-mujoco</depend>
+  <exec_depend>bitbots_animation_server</exec_depend>
+  <exec_depend>bitbots_hcm</exec_depend>
+  <exec_depend>bitbots_rl_motion</exec_depend>
+  <exec_depend>piplus_animations</exec_depend>
 
   <test_depend>ament_cmake_mypy</test_depend>
+  <test_depend>python3-pytest</test_depend>
 
   <export>
     <bitbots_documentation>

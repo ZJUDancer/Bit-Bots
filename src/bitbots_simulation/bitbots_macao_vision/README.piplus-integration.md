@@ -1,5 +1,7 @@
 # 与新 PiPlus 运动分支整合
 
+当前取舍、已修复问题与验收边界以 [整合状态](../../../MACAO_INTEGRATION_STATUS.md) 为准。
+
 ## 分支关系
 
 `feat/macao-piplus-motion-adapter` 是从上游单独开发的运动分支，没有继承视觉包或旧
@@ -47,8 +49,9 @@ pixi run -e default ros2 launch bitbots_macao_vision piplus_motion_vision.launch
 仅用于仿真；它不启动真实机器人硬件。
 
 相机 frame 使用旧联调分支已经提供的 `dancer_camera_optical_frame`，相机固定变换也复用该分支。
-这项变换尚未对照新版 PiPlus 服务器模型重新验证，联合实跑前需要核对相机安装位置、朝向与 See 的参考系。
-机器人模型默认不启用这个相机分支，只有本联合入口显式启用。
+本轮已对照服务器 PiPlus 模型检查几何，补上原骨架缺少的腰部/胸部链，并使用实际腰部反馈。
+转头和转腰时的相机 FK 已离线验证；实际 xacro 展开与 ROS TF 联调仍需 Linux 验收。
+机器人模型默认不启用这个仿真分支，只有本联合入口显式启用。
 若外部已有 `robot_state_publisher`，设置 `publish_robot_description:=false`，并确认外部模型
 已启用同一相机分支；不要生成重复 TF。
 

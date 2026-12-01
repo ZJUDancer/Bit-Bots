@@ -49,6 +49,7 @@
       </geometry>
     </collision>
   </link>
+  <xacro:unless value="$(arg dancer_camera)">
   <joint name="torso_joint" type="fixed">
     <origin xyz="0 0 0" rpy="0 0 0" />
     <parent link="base_link" />
@@ -56,6 +57,23 @@
     <axis xyz="0 0 0" />
     <dynamics damping="0.02" friction="0.0"/>
   </joint>
+  </xacro:unless>
+  <xacro:if value="$(arg dancer_camera)">
+    <!-- Kinematic waist/chest chain from the server PiPlus model, not the native dynamics model. -->
+    <link name="dancer_waist_yaw_link"/>
+    <!-- TF-only joint: physical limits and actuation remain owned by the server. -->
+    <joint name="waist_yaw_joint" type="continuous">
+      <origin xyz="0 0 0.0248" rpy="0 0 0"/>
+      <parent link="base_link"/>
+      <child link="dancer_waist_yaw_link"/>
+      <axis xyz="0 0 1"/>
+    </joint>
+    <joint name="dancer_chest_joint" type="fixed">
+      <origin xyz="0 0 0.0325" rpy="0 0 0"/>
+      <parent link="dancer_waist_yaw_link"/>
+      <child link="torso_link"/>
+    </joint>
+  </xacro:if>
   <link name="imu_frame_uncalibrated"/>
   <joint name="imu_frame_joint" type="fixed">
     <origin xyz="0 0 0.1" rpy="0 0 0" />

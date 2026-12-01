@@ -1,5 +1,6 @@
 """ROS 2 motion interface for a PiPlus agent on RCSSServerMJ."""
 
+import copy
 import math
 import socket
 import time
@@ -21,7 +22,7 @@ from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import String
 
 from bitbots_msgs.msg import JointCommand
-from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, MotorCommands, joint_feedback
+from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, SHOULDER_PITCH_TURNS, MotorCommands, joint_feedback
 from bitbots_mujoco_sim.rcssservermj_protocol import (
     MotionPerception,
     ProtocolError,
@@ -55,7 +56,8 @@ class RcssServerMotion(Node):
         self.startup_hold_timeout = (
             self.declare_parameter("startup_hold_timeout", 0.0).get_parameter_value().double_value
         )
-        self.imu_frame = self.declare_parameter("imu_frame", "imu_frame").get_parameter_value().string_value
+        # Server torso sensors are attached to the free-root site, corresponding to base_link.
+        self.imu_frame = self.declare_parameter("imu_frame", "base_link").get_parameter_value().string_value
         publish_clock = self.declare_parameter("publish_clock", True).get_parameter_value().bool_value
         waist_kp = self.declare_parameter("waist_kp", 30.0).get_parameter_value().double_value
         waist_kd = self.declare_parameter("waist_kd", 0.6).get_parameter_value().double_value
@@ -74,6 +76,10 @@ class RcssServerMotion(Node):
         clock_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self._clock = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
         self._joints = self.create_publisher(JointState, "joint_states", 1)
+        animation_feedback = self.declare_parameter("publish_animation_feedback", False).value
+        self._animation_joints = (
+            self.create_publisher(JointState, "rcss/animation_joint_states", 1) if animation_feedback else None
+        )
         self._imu = self.create_publisher(Imu, "imu/data", 1)
         symbolic_vision = self.declare_parameter("enable_symbolic_vision", False).value
         self._raw_perceptions = self.create_publisher(String, "rcss/perception_raw", 5) if symbolic_vision else None
@@ -105,6 +111,16 @@ class RcssServerMotion(Node):
         joints.position = positions
         joints.velocity = velocities
         joints.effort = efforts
+        # Native policies ignore the additional joint by name; TF must use its
+        # actual feedback even while the controller requests a neutral waist.
+        waist_position, waist_velocity = sample.joints["q_tj1"]
+        joints.name.append("waist_yaw_joint")
+        joints.position.append(math.radians(waist_position))
+        joints.velocity.append(math.radians(waist_velocity))
+        if efforts and "q_tj1" in sample.joint_efforts:
+            joints.effort.append(sample.joint_efforts["q_tj1"])
+        else:
+            joints.effort = []
         imu = Imu()
         imu.header.stamp = stamp
         imu.header.frame_id = self.imu_frame
@@ -116,6 +132,13 @@ class RcssServerMotion(Node):
         if self._clock is not None:
             self._clock.publish(Clock(clock=stamp))
         self._joints.publish(joints)
+        if self._animation_joints is not None:
+            animation = copy.deepcopy(joints)
+            animation.position = [
+                value + SHOULDER_PITCH_TURNS.get(name, 0.0)
+                for name, value in zip(joints.name, joints.position, strict=True)
+            ]
+            self._animation_joints.publish(animation)
         self._imu.publish(imu)
 
     def run(self, stopping: Event) -> None:

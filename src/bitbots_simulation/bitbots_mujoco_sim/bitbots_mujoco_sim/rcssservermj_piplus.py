@@ -13,6 +13,7 @@ class JointMapping:
     sensor: str
     actuator: str
     direction: int = 1
+    reference: float = 0.0
 
 
 # Directions compare the server model and the native Bit-Bots model in the
@@ -21,12 +22,12 @@ class JointMapping:
 JOINTS = (
     JointMapping("head_yaw_joint", "q_hj1", "he1"),
     JointMapping("head_pitch_joint", "q_hj2", "he2"),
-    JointMapping("r_shoulder_pitch_joint", "q_raj1", "rae1", -1),
-    JointMapping("r_shoulder_roll_joint", "q_raj2", "rae2"),
+    JointMapping("r_shoulder_pitch_joint", "q_raj1", "rae1", -1, 1.5708),
+    JointMapping("r_shoulder_roll_joint", "q_raj2", "rae2", 1, 1.5708),
     JointMapping("r_upper_arm_joint", "q_raj3", "rae3", -1),
     JointMapping("r_elbow_joint", "q_raj4", "rae4", -1),
-    JointMapping("l_shoulder_pitch_joint", "q_laj1", "lae1"),
-    JointMapping("l_shoulder_roll_joint", "q_laj2", "lae2"),
+    JointMapping("l_shoulder_pitch_joint", "q_laj1", "lae1", 1, -1.5708),
+    JointMapping("l_shoulder_roll_joint", "q_laj2", "lae2", 1, -1.5708),
     JointMapping("l_upper_arm_joint", "q_laj3", "lae3", -1),
     JointMapping("l_elbow_joint", "q_laj4", "lae4"),
     JointMapping("r_hip_pitch_joint", "q_rlj1", "rle1", -1),
@@ -46,6 +47,19 @@ _BY_NAME = {joint.name: joint for joint in JOINTS}
 _WAIST_SENSOR = "q_tj1"
 _WAIST_ACTUATOR = "te1"
 _EXPECTED_SENSORS = {joint.sensor for joint in JOINTS} | {_WAIST_SENSOR}
+SHOULDER_PITCH_TURNS = {"l_shoulder_pitch_joint": math.tau, "r_shoulder_pitch_joint": -math.tau}
+
+
+def server_position(joint: JointMapping, position: float) -> float:
+    """Convert absolute native qpos, including its reference, to server radians."""
+    result = joint.direction * (position - joint.reference)
+    if joint.name in SHOULDER_PITCH_TURNS:
+        # The server's shoulder pitch interval admits at most one equivalent turn.
+        lower, upper = -4.18, 1.04
+        result = (result - lower) % math.tau + lower
+        if not lower <= result <= upper:
+            raise ValueError(f"{joint.name} has no equivalent target inside the server shoulder range")
+    return result
 
 
 def joint_feedback(frame: MotionPerception) -> tuple[list[float], list[float], list[float]]:
@@ -56,7 +70,7 @@ def joint_feedback(frame: MotionPerception) -> tuple[list[float], list[float], l
     positions, velocities = [], []
     for joint in JOINTS:
         position, velocity = frame.joints[joint.sensor]
-        positions.append(math.radians(joint.direction * position))
+        positions.append(joint.reference + math.radians(joint.direction * position))
         velocities.append(math.radians(joint.direction * velocity))
     # JointState requires every effort to match its joint by index, or an empty array.
     efforts = (
@@ -148,7 +162,9 @@ class MotorCommands:
             joint = _BY_NAME.get(name)
             if joint is None:
                 raise ValueError(f"unsupported PiPlus joint in command: {name!r}")
-            position_deg = math.degrees(joint.direction * position)
+            if not math.isfinite(position):
+                raise ValueError(f"non-finite position for {name}")
+            position_deg = math.degrees(server_position(joint, position))
             pgain = kp[index] if index < len(kp) else self._default_gains[name][0]
             dgain = kd[index] if index < len(kd) else self._default_gains[name][1]
             if not all(math.isfinite(value) for value in (position_deg, pgain, dgain)):
