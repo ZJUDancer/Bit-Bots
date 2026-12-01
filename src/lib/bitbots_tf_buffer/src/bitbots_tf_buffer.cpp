@@ -5,6 +5,10 @@
 #include <tf2_ros/buffer_interface.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <atomic>
+#include <memory>
+#include <thread>
+
 #include <builtin_interfaces/msg/duration.hpp>
 #include <builtin_interfaces/msg/time.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
@@ -20,10 +24,10 @@ namespace py = pybind11;
 class Buffer {
  public:
   Buffer(py::bytes duration_raw, py::object node) {
-    // initialize rclcpp if not already done
-    if (!rclcpp::contexts::get_global_default_context()->is_valid()) {
-      rclcpp::init(0, nullptr);
-    }
+    // This wrapper owns its context. Destroying one buffer must not stop other
+    // buffers or an embedded C++ host in the same Python process.
+    context_ = std::make_shared<rclcpp::Context>();
+    context_->init(0, nullptr);
 
     // Register the tf2 exceptions, so they can be caught in Python as expected
     auto py_tf2_ros = py::module::import("tf2_ros");
@@ -46,6 +50,7 @@ class Buffer {
     // inherit the use_sim_time parameter from the outer node
     const bool use_sim_time = node.attr("get_parameter")("use_sim_time").attr("value").cast<bool>();
     rclcpp::NodeOptions node_options;
+    node_options.context(context_);
     node_options.parameter_overrides({rclcpp::Parameter("use_sim_time", use_sim_time)});
 
     // create node with name <python_node_name>_tf
@@ -61,10 +66,13 @@ class Buffer {
     listener_ = std::make_shared<tf2_ros::TransformListener>(*buffer_, node_, false);
 
     // create executor and start thread spinning the executor
-    executor_ = std::make_shared<rclcpp::experimental::executors::EventsExecutor>();
+    rclcpp::ExecutorOptions executor_options;
+    executor_options.context = context_;
+    executor_ = std::make_shared<rclcpp::experimental::executors::EventsExecutor>(
+        std::make_unique<rclcpp::experimental::executors::SimpleEventsQueue>(), false, executor_options);
     executor_->add_node(node_);
     thread_ = std::make_shared<std::thread>([this]() {
-      while (rclcpp::ok()) {
+      while (running_.load() && context_->is_valid()) {
         executor_->spin_once();
       }
     });
@@ -96,9 +104,15 @@ class Buffer {
 
   // destructor
   ~Buffer() {
-    // the executor finishes when rclcpp is shutdown, so the thread can be joined
-    rclcpp::shutdown();
+    running_.store(false);
+    executor_->cancel();
     thread_->join();
+    // Destroy ROS entities while their context is still valid.
+    listener_.reset();
+    buffer_.reset();
+    executor_.reset();
+    node_.reset();
+    context_->shutdown("TF buffer destroyed");
   }
 
  private:
@@ -106,6 +120,8 @@ class Buffer {
   rclcpp::Serialization<builtin_interfaces::msg::Duration> duration_serializer_;
   rclcpp::Serialization<geometry_msgs::msg::TransformStamped> transform_serializer_;
 
+  std::shared_ptr<rclcpp::Context> context_;
+  std::atomic<bool> running_{true};
   std::shared_ptr<rclcpp::Node> node_;
   std::shared_ptr<tf2_ros::Buffer> buffer_;
   std::shared_ptr<tf2_ros::TransformListener> listener_;

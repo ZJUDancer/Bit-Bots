@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import os
-import threading
 from time import sleep
 
 import rclpy
@@ -12,8 +11,7 @@ from builtin_interfaces.msg import Time as TimeMsg
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from dynamic_stack_decider.dsd import DSD
 from rcl_interfaces.msg import Parameter as ParameterMsg
-from rclpy.executors import ExternalShutdownException
-from rclpy.experimental.events_executor import EventsExecutor
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.serialization import deserialize_message
@@ -56,19 +54,11 @@ class HardwareControlManager:
             parameter_overrides=parameters,
         )
 
-        # Create own executor for Python part
-        executor = EventsExecutor()
-        executor.add_node(self.node)
-
-        def spin():
-            try:
-                executor.spin()
-            except ExternalShutdownException:
-                # The embedded Python context can shut down before the C++ host exits.
-                pass
-
-        self.spin_thread = threading.Thread(target=spin, daemon=True)
-        self.spin_thread.start()
+        # The embedded interpreter is owned by the C++ tick thread. Process
+        # Python callbacks there too, rather than racing a second Python thread
+        # with setters, DSD actions and interpreter shutdown.
+        self.executor = SingleThreadedExecutor()
+        self.executor.add_node(self.node)
 
         # Give ROS discovery time before creating the remaining interfaces. A
         # simulated clock may not be available yet, for example on connection failure.
@@ -112,15 +102,20 @@ class HardwareControlManager:
         speak("Starting HCM", self.blackboard.speak_publisher, priority=50)
 
     def shutdown(self) -> None:
-        rclpy.try_shutdown()
-        self.spin_thread.join()
+        self.executor.shutdown()
+        self.executor.remove_node(self.node)
         self.node.destroy_node()
+        rclpy.try_shutdown()
 
     def tick(self):
         """
         Keeps updating the DSD and publishes its current state.
         All the forwarding of joint goals is directly done in the callbacks to reduce latency.
         """
+        # Bound callback work so queued clock/action/service events are serviced
+        # without turning a control tick into an unbounded executor spin.
+        for _ in range(8):
+            self.executor.spin_once(timeout_sec=0.0)
         # Store the time of the current tick
         tick_start_time = self.node.get_clock().now()
         # This can happen in simulation due to bad implementation in rclpy

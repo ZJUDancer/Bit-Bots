@@ -27,4 +27,4 @@ def point_in_image(point, width, height, matrix, border_fraction):
     u = (matrix[0] * x + matrix[1] * y) / z + matrix[2]
     v = (matrix[3] * x + matrix[4] * y) / z + matrix[5]
     border_x, border_y = width * border_fraction / 2, height * border_fraction / 2
-    return border_x < u <= width - border_x and border_y < v <= height - border_y
+    return bool(border_x < u <= width - border_x and border_y < v <= height - border_y)

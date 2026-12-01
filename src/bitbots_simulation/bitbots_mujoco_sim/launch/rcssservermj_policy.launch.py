@@ -39,7 +39,12 @@ def generate_launch_description():
                 default_value="0.5",
                 description="Seconds without cmd_vel before the policy requests standing",
             ),
-            include("bitbots_animation_server", "animation.launch", sim="true", joint_states_topic="rcss/animation_joint_states"),
+            include(
+                "bitbots_animation_server",
+                "animation.launch",
+                sim="true",
+                joint_states_topic="rcss/animation_joint_states",
+            ),
             include("bitbots_hcm", "hcm.launch", sim="true"),
             include(
                 "bitbots_rl_motion",

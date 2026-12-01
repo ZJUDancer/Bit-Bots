@@ -1,5 +1,8 @@
 #include <pybind11/embed.h>
 
+#include <atomic>
+#include <mutex>
+
 #include <bitbots_msgs/msg/animation.hpp>
 #include <bitbots_msgs/msg/joint_command.hpp>
 #include <bitbots_msgs/msg/robot_control_state.hpp>
@@ -73,7 +76,10 @@ class HCM_CPP : public rclcpp::Node {
 
   void animation_callback(bitbots_msgs::msg::Animation msg) {
     // The animation server is sending us goal positions for the next keyframe
-    last_animation_goal_time_ = msg.joint_command.header.stamp;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      last_animation_goal_time_ = msg.joint_command.header.stamp;
+    }
 
     // Forward joint positions to motors if there are any and we're in the right state
     // The right state is either one of the animation robot control states or if the animation is from the HCM
@@ -100,6 +106,7 @@ class HCM_CPP : public rclcpp::Node {
   }
 
   void walking_goal_callback(bitbots_msgs::msg::JointCommand msg) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
     last_walking_time_ = msg.header.stamp;
 
     // Detect significant motion: any joint moved more than the threshold relative to the previous walk command
@@ -122,7 +129,10 @@ class HCM_CPP : public rclcpp::Node {
   void kick_goal_callback(bitbots_msgs::msg::JointCommand msg) {
     // The kick is sending us joint goals; remember when the last one arrived so
     // the DSD (RecentKickGoals) can tell whether a kick is currently active.
-    last_kick_goal_time_ = msg.header.stamp;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      last_kick_goal_time_ = msg.header.stamp;
+    }
 
     // Forward the kick goal to the motors if we are in a state that allows it.
     // CONTROLLABLE lets the first goal through (which then transitions us to
@@ -143,35 +153,52 @@ class HCM_CPP : public rclcpp::Node {
     }
   }
 
-  void joint_state_callback(sensor_msgs::msg::JointState msg) { current_joint_state_ = msg; }
+  void joint_state_callback(sensor_msgs::msg::JointState msg) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    current_joint_state_ = msg;
+  }
 
-  void imu_callback(sensor_msgs::msg::Imu msg) { current_imu_ = msg; }
+  void imu_callback(sensor_msgs::msg::Imu msg) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    current_imu_ = msg;
+  }
 
   void tick() {
     // Performs one tick of the HCM DSD
 
+    // Callbacks run on the C++ executor thread. Copy a coherent snapshot before
+    // serializing into Python, without holding the mutex during Python calls.
+    std::unique_lock<std::mutex> lock(state_mutex_);
+    auto imu = current_imu_;
+    auto joints = current_joint_state_;
+    auto walking_time = last_walking_time_;
+    auto significant_walk_time = last_significant_walk_motion_time_;
+    auto animation_time = last_animation_goal_time_;
+    auto kick_time = last_kick_goal_time_;
+    lock.unlock();
+
     // Pass the data we have got until now to the python module
-    if (current_imu_) {
-      hcm_py_.attr("set_imu")(ros2_python_extension::toPython(current_imu_.value()));
+    if (imu) {
+      hcm_py_.attr("set_imu")(ros2_python_extension::toPython(imu.value()));
     }
-    if (current_joint_state_)
+    if (joints)
       hcm_py_.attr("set_current_joint_state")(
-          ros2_python_extension::toPython<sensor_msgs::msg::JointState>(current_joint_state_.value()));
-    if (last_walking_time_) {
+          ros2_python_extension::toPython<sensor_msgs::msg::JointState>(joints.value()));
+    if (walking_time) {
       hcm_py_.attr("set_last_walking_goal_time")(
-          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(last_walking_time_.value()));
+          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(walking_time.value()));
     }
-    if (last_significant_walk_motion_time_) {
+    if (significant_walk_time) {
       hcm_py_.attr("set_last_significant_walk_motion_time")(
-          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(last_significant_walk_motion_time_.value()));
+          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(significant_walk_time.value()));
     }
-    if (last_animation_goal_time_) {
+    if (animation_time) {
       hcm_py_.attr("set_last_animation_goal_time")(
-          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(last_animation_goal_time_.value()));
+          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(animation_time.value()));
     }
-    if (last_kick_goal_time_) {
+    if (kick_time) {
       hcm_py_.attr("set_last_kick_goal_time")(
-          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(last_kick_goal_time_.value()));
+          ros2_python_extension::toPython<builtin_interfaces::msg::Time>(kick_time.value()));
     }
 
     // Run HCM Python DSD code
@@ -194,7 +221,8 @@ class HCM_CPP : public rclcpp::Node {
   // Python hcm module
   py::object hcm_py_;
   // The current robot state
-  int current_state_ = bitbots_msgs::msg::RobotControlState::STARTUP;
+  std::atomic<int> current_state_{bitbots_msgs::msg::RobotControlState::STARTUP};
+  std::mutex state_mutex_;
 
   // Sensor states
   std::optional<sensor_msgs::msg::Imu> current_imu_;

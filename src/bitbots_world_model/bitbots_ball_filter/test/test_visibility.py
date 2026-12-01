@@ -1,6 +1,7 @@
 import math
 import unittest
 
+import numpy as np
 from bitbots_ball_filter.visibility import point_in_image, validate_camera
 
 
@@ -16,6 +17,14 @@ class VisibilityTest(unittest.TestCase):
         self.assertTrue(self.inside((0, 0, 2)))
         self.assertFalse(self.inside((2, 0, 1)))
         self.assertFalse(self.inside((0, 2, 1)))
+
+    def test_numpy_sensor_arrays_return_builtin_boolean(self):
+        for dtype in (np.float32, np.float64):
+            matrix = np.array(self.matrix, dtype=dtype)
+            for point, expected in [((0, 0, 2), True), ((2, 0, 1), False)]:
+                result = point_in_image(np.array(point, dtype=dtype), self.width, self.height, matrix, 0.1)
+                self.assertIs(type(result), bool)
+                self.assertEqual(result, expected)
 
     def test_camera_plane_and_behind_camera(self):
         self.assertFalse(self.inside((0, 0, 0)))

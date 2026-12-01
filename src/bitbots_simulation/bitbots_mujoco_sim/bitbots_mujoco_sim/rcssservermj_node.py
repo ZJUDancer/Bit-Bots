@@ -74,7 +74,7 @@ class RcssServerMotion(Node):
         self._command_lock = Lock()
 
         clock_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
-        self._clock = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
+        self._clock_publisher = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
         self._joints = self.create_publisher(JointState, "joint_states", 1)
         animation_feedback = self.declare_parameter("publish_animation_feedback", False).value
         self._animation_joints = (
@@ -129,8 +129,8 @@ class RcssServerMotion(Node):
         imu.orientation.w, imu.orientation.x, imu.orientation.y, imu.orientation.z = map(float, orientation)
         imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z = map(math.radians, sample.gyro)
         imu.linear_acceleration.x, imu.linear_acceleration.y, imu.linear_acceleration.z = sample.acceleration
-        if self._clock is not None:
-            self._clock.publish(Clock(clock=stamp))
+        if self._clock_publisher is not None:
+            self._clock_publisher.publish(Clock(clock=stamp))
         self._joints.publish(joints)
         if self._animation_joints is not None:
             animation = copy.deepcopy(joints)

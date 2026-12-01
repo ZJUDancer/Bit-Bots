@@ -8,7 +8,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from bitbots_mujoco_sim.rcssservermj_piplus import (
     JOINTS,
     SHOULDER_PITCH_TURNS,
@@ -30,8 +29,13 @@ def test_references_are_taken_from_the_native_model_contract():
 
 
 def test_reference_pose_feedback_and_command_roundtrip():
-    sample = MotionPerception(0, {joint.sensor: (0.0, 0.0) for joint in JOINTS} | {"q_tj1": (0.0, 0.0)},
-                              (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 9.81))
+    sample = MotionPerception(
+        0,
+        {joint.sensor: (0.0, 0.0) for joint in JOINTS} | {"q_tj1": (0.0, 0.0)},
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0),
+        (0.0, 0.0, 9.81),
+    )
     positions, _, _ = joint_feedback(sample)
     assert positions == [joint.reference for joint in JOINTS]
     for joint, position in zip(JOINTS, positions, strict=True):
@@ -50,7 +54,7 @@ def test_walkready_animation_uses_the_short_legal_shoulder_path():
         positions = [server_position(joint, position) for position in np.linspace(start, finish, 101)]
         assert positions[0] == pytest.approx(0.0)
         assert all(-4.18 <= position <= 1.04 for position in positions)
-        assert max(abs(b - a) for a, b in zip(positions, positions[1:])) < 0.05
+        assert max(abs(b - a) for a, b in zip(positions, positions[1:], strict=False)) < 0.05
         assert positions[-1] == pytest.approx(-math.pi, abs=1e-5)
 
 
@@ -131,8 +135,9 @@ def test_server_axes_and_references_match_transport_mapping(models):
     mujoco.mj_forward(native, native_data)
     for joint in JOINTS:
         server_joint, native_joint = server.joint(joint.name), native.joint(joint.name)
-        np.testing.assert_allclose(server_data.xaxis[server_joint.id] * joint.direction,
-                                   native_data.xaxis[native_joint.id], atol=1e-8)
+        np.testing.assert_allclose(
+            server_data.xaxis[server_joint.id] * joint.direction, native_data.xaxis[native_joint.id], atol=1e-8
+        )
         assert joint.reference == native.qpos0[native_joint.qposadr[0]]
     imu_site = server.site("torso")
     np.testing.assert_allclose(server.site_pos[imu_site.id], 0, atol=1e-12)
@@ -152,11 +157,13 @@ def test_camera_tf_matches_actual_server_with_head_and_waist_motion(models, wais
     mujoco.mj_forward(server, data)
     tf = urdf_transforms(mujoco, selected_urdf_joints(True), angles)
     camera = server.site("camera").id
-    np.testing.assert_allclose(tf["dancer_camera_optical_frame"][:3, 3],
-                               data.site_xpos[camera] - data.xpos[server.body("torso").id], atol=1e-7)
+    np.testing.assert_allclose(
+        tf["dancer_camera_optical_frame"][:3, 3], data.site_xpos[camera] - data.xpos[server.body("torso").id], atol=1e-7
+    )
     optical_axes = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])
-    np.testing.assert_allclose(tf["dancer_camera_optical_frame"][:3, :3],
-                               data.site_xmat[camera].reshape(3, 3) @ optical_axes, atol=1e-7)
+    np.testing.assert_allclose(
+        tf["dancer_camera_optical_frame"][:3, :3], data.site_xmat[camera].reshape(3, 3) @ optical_axes, atol=1e-7
+    )
     for joint in JOINTS:
         link = joint.name.removesuffix("_joint") + "_link"
         body = server.joint(joint.name).bodyid[0]
