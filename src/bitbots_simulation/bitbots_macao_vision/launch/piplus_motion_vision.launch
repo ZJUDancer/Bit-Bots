@@ -8,6 +8,7 @@
   <arg name="walk_cmd_vel_timeout" default="0.5"/>
   <arg name="publish_robot_description" default="true" description="Disable if another launch already owns robot_state_publisher"/>
   <arg name="publish_sparse_line_cloud" default="false"/>
+  <arg name="publish_clock" default="true" description="Enable for the sole simulation clock owner in this ROS domain"/>
 
   <include file="$(find-pkg-share bitbots_mujoco_sim)/launch/rcssservermj_policy.launch.py">
     <arg name="host" value="$(var host)"/>
@@ -17,6 +18,7 @@
     <arg name="startup_hold_timeout" value="$(var startup_hold_timeout)"/>
     <arg name="walk_cmd_vel_timeout" value="$(var walk_cmd_vel_timeout)"/>
     <arg name="enable_symbolic_vision" value="true"/>
+    <arg name="publish_clock" value="$(var publish_clock)"/>
   </include>
 
   <node if="$(var publish_robot_description)" pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">

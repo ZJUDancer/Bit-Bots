@@ -28,6 +28,7 @@ def generate_launch_description():
             DeclareLaunchArgument("team", default_value="BitBots", description="Simulation team name"),
             DeclareLaunchArgument("player_number", default_value="1", description="Player number within the team"),
             DeclareLaunchArgument("enable_symbolic_vision", default_value="false"),
+            DeclareLaunchArgument("publish_clock", default_value="true"),
             DeclareLaunchArgument(
                 "startup_hold_timeout",
                 default_value="10.0",
@@ -54,7 +55,7 @@ def generate_launch_description():
                 port=LaunchConfiguration("port"),
                 team=LaunchConfiguration("team"),
                 player_number=LaunchConfiguration("player_number"),
-                publish_clock="true",
+                publish_clock=LaunchConfiguration("publish_clock"),
                 enable_symbolic_vision=LaunchConfiguration("enable_symbolic_vision"),
                 startup_hold_timeout=LaunchConfiguration("startup_hold_timeout"),
             ),
