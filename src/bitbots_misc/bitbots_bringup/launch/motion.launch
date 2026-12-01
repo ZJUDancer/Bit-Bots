@@ -5,6 +5,8 @@
     <arg name="torqueless_mode" default="false" description="start without torque, for example for testing the falling detection"/>
     <arg name="rl_motion" default="true" description="Whether to use the RL motion system instead of the regular one" />
 
+    <arg name="animation_joint_states_topic" default="joint_states"/>
+
     <!-- launch the hardware interface -->
     <group unless="$(var sim)">
         <include file="$(find-pkg-share livelybot_bringup)/launch/lowlevel.launch" />

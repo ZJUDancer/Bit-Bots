@@ -1,4 +1,5 @@
- <robot name="PiPlus_S_12L8A0G2H0W">
+ <robot name="PiPlus_S_12L8A0G2H0W" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="dancer_camera" default="false"/>
   <mujoco>
     <compiler meshdir="../meshes/" balanceinertia="true" discardvisual="false" inertiafromgeom="false" fusestatic="false" />
   </mujoco>
@@ -908,4 +909,13 @@
     <child link="l_sole_back_right" />
   </joint>
   <link name="l_sole_back_right"></link>
+  <xacro:if value="$(arg dancer_camera)">
+    <!-- Dancer PiPlus robot.xml camera rgbd, expressed in ROS optical axes. -->
+    <link name="dancer_camera_optical_frame"/>
+    <joint name="dancer_camera_optical_joint" type="fixed">
+      <origin xyz="0.05 0.005 0.06" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <parent link="head_pitch_link"/>
+      <child link="dancer_camera_optical_frame"/>
+    </joint>
+  </xacro:if>
 </robot>

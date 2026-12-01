@@ -1,0 +1,28 @@
+<launch>
+  <arg name="host" default="127.0.0.1" description="Dancer agent TCP host"/>
+  <arg name="port" default="60000" description="Dancer agent TCP port"/>
+  <arg name="team" default="BitBots" description="Dancer team name"/>
+  <arg name="player" default="1" description="Dancer player number"/>
+  <arg name="namespace" default="" description="Namespace for sensor topics"/>
+  <arg name="enable_head_yaw_control" default="false" description="Forward head-yaw targets to Dancer"/>
+  <arg name="enable_leg_control" default="false" description="Forward PiPlus leg position targets to Dancer"/>
+  <arg name="enable_upper_body_control" default="false" description="Forward arm and head pitch targets and publish continuous shoulder feedback for animation"/>
+  <arg name="enable_symbolic_vision" default="false" description="Publish complete text perceptions on rcss/perception_raw"/>
+  <arg name="enable_rgbd" default="false" description="Request RGB and registered depth from the Dancer server"/>
+  <arg name="camera_optical_frame" default="dancer_camera_optical_frame"/>
+  <arg name="imu_frame" default="imu_frame" description="ROS IMU frame ID"/>
+
+  <node pkg="bitbots_mujoco_sim" exec="dancer_bridge" namespace="$(var namespace)" output="screen">
+    <param name="host" value="$(var host)" type="str"/>
+    <param name="port" value="$(var port)" type="int"/>
+    <param name="team" value="$(var team)" type="str"/>
+    <param name="player" value="$(var player)" type="int"/>
+    <param name="enable_head_yaw_control" value="$(var enable_head_yaw_control)" type="bool"/>
+    <param name="enable_leg_control" value="$(var enable_leg_control)" type="bool"/>
+    <param name="enable_upper_body_control" value="$(var enable_upper_body_control)" type="bool"/>
+    <param name="enable_symbolic_vision" value="$(var enable_symbolic_vision)" type="bool"/>
+    <param name="enable_rgbd" value="$(var enable_rgbd)" type="bool"/>
+    <param name="camera_optical_frame" value="$(var camera_optical_frame)" type="str"/>
+    <param name="imu_frame" value="$(var imu_frame)" type="str"/>
+  </node>
+</launch>

@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<launch>
+    <arg name="host" default="127.0.0.1"/>
+    <arg name="port" default="60000"/>
+    <arg name="team" default="BitBots"/>
+    <arg name="player" default="1"/>
+    <arg name="vision" default="true" description="Start the selected Dancer vision pipeline"/>
+    <arg name="symbolic_vision" default="true" description="Use the Macao See adapter instead of RGB-D perception"/>
+    <arg name="publish_sparse_line_cloud" default="false" description="Publish observed intersections on the localization line cloud topic"/>
+    <arg name="game_controller" default="true"/>
+    <arg name="path_planning" default="true"/>
+
+    <let name="use_symbolic_vision" value="$(and $(var vision) $(var symbolic_vision))"/>
+    <let name="use_rgbd_vision" value="$(and $(var vision) $(not $(var symbolic_vision)))"/>
+
+    <include file="$(find-pkg-share bitbots_mujoco_sim)/launch/dancer_perception.launch">
+        <arg name="host" value="$(var host)"/>
+        <arg name="port" value="$(var port)"/>
+        <arg name="team" value="$(var team)"/>
+        <arg name="player" value="$(var player)"/>
+        <arg name="enable_head_yaw_control" value="true"/>
+        <arg name="enable_leg_control" value="true"/>
+        <arg name="enable_upper_body_control" value="true"/>
+        <arg name="enable_symbolic_vision" value="$(var use_symbolic_vision)"/>
+        <arg name="enable_rgbd" value="$(var use_rgbd_vision)"/>
+    </include>
+
+    <node if="$(var use_symbolic_vision)" pkg="bitbots_macao_vision" exec="vision_adapter" output="screen">
+        <param name="use_sim_time" value="true"/>
+        <param name="frame_id" value="dancer_camera_optical_frame"/>
+        <param name="publish_sparse_line_cloud" value="$(var publish_sparse_line_cloud)"/>
+    </node>
+
+    <include file="$(find-pkg-share bitbots_bringup)/launch/teamplayer.launch">
+        <arg name="sim" value="true"/>
+        <arg name="audio" value="false"/>
+        <arg name="whistle_detector" value="false"/>
+        <arg name="vision" value="$(var use_rgbd_vision)"/>
+        <arg name="ipm" value="$(var use_rgbd_vision)"/>
+        <arg name="game_controller" value="$(var game_controller)"/>
+        <arg name="path_planning" value="$(var path_planning)"/>
+        <arg name="dancer_camera" value="$(var vision)"/>
+        <arg name="animation_joint_states_topic" value="dancer/animation_joint_states"/>
+    </include>
+</launch>
