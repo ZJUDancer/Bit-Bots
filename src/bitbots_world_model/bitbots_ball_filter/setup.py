@@ -16,7 +16,7 @@ setup(
     packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
-        ("share/" + package_name, ["package.xml"]),
+        ("share/" + package_name, ["package.xml", "README.ball_chain.md"]),
         ("share/" + package_name + "/config", glob.glob("config/*.yaml")),
         ("share/" + package_name + "/launch", glob.glob("launch/*.launch")),
     ],
@@ -32,6 +32,7 @@ setup(
         "console_scripts": [
             "ball_filter = bitbots_ball_filter.ball_filter:main",
             "ball_sim = bitbots_ball_filter.ball_sim:main",
+            "ball_chain_check = bitbots_ball_filter.chain_check:main",
         ],
     },
 )

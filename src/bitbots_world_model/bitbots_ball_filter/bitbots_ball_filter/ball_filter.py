@@ -19,6 +19,7 @@ from std_srvs.srv import Trigger
 from tf2_geometry_msgs import PointStamped, PoseStamped
 
 from bitbots_ball_filter.ball_filter_parameters import bitbots_ball_filter as parameters
+from bitbots_ball_filter.visibility import point_in_image, validate_camera
 
 
 class BallFilter(Node):
@@ -88,6 +89,12 @@ class BallFilter(Node):
 
     def camera_info_callback(self, msg: CameraInfo):
         """Updates the camera intrinsics"""
+        try:
+            validate_camera(msg.width, msg.height, msg.k, msg.header.frame_id)
+        except ValueError as error:
+            self.camera_info = None
+            self.logger.warning(f"Ignoring invalid CameraInfo: {error}", throttle_duration_sec=5.0)
+            return
         self.camera_info = msg
 
     def ball_callback(self, msg: BallArray) -> None:
@@ -181,7 +188,9 @@ class BallFilter(Node):
         """
         # Check if we got a camera info to do this stuff
         if self.camera_info is None:
-            self.logger.info("No camera info received. Not checking if the ball is currently visible.")
+            self.logger.info(
+                "No valid camera info received. Negative-observation checks are disabled.", throttle_duration_sec=5.0
+            )
             return False
 
         # Build a pose
@@ -199,22 +208,14 @@ class BallFilter(Node):
             self.logger.warning(str(e))
             return False
 
-        # Check if the ball is in front of the camera
-        if ball_in_camera_optical_frame.pose.position.z < 0:
-            return False
-
-        # Quick math to get the pixel
-        p = numpify(ball_in_camera_optical_frame.pose.position)
-        k = np.reshape(self.camera_info.k, (3, 3))
-        pixel = np.matmul(k, p)
-        pixel = pixel * (1 / pixel[2])
-
-        # Make sure that the transformed pixel is on the sensor and not too close to the border
-        border_fraction = self.config.filter.covariance.negative_observation.ignore_border
-        border_px = np.array([self.camera_info.width, self.camera_info.height]) / 2 * border_fraction
-        in_fov_horizontal = bool(border_px[0] < pixel[0] <= self.camera_info.width - border_px[0])
-        in_fov_vertical = bool(border_px[1] < pixel[1] <= self.camera_info.height - border_px[1])
-        return in_fov_horizontal and in_fov_vertical
+        point = ball_in_camera_optical_frame.pose.position
+        return point_in_image(
+            (point.x, point.y, point.z),
+            self.camera_info.width,
+            self.camera_info.height,
+            self.camera_info.k,
+            self.config.filter.covariance.negative_observation.ignore_border,
+        )
 
     def filter_step(self) -> None:
         """
