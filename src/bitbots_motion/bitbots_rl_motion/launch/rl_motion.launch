@@ -4,12 +4,14 @@
   <arg name="kick" default="true"/>
   <arg name="mjlab_walk" default="false"/>
   <arg name="mjlab_getup" default="true"/>
+  <arg name="walk_cmd_vel_timeout" default="0.0" description="Seconds without cmd_vel before walk_node requests standing; zero disables the timeout."/>
 
 
   <group if="$(var walk)">
     <node pkg="bitbots_rl_motion" exec="walk_node" output="screen">
       <param from="$(find-pkg-share bitbots_rl_motion)/configs/playground_walk_model.yaml" />
       <param name="use_sim_time" value="$(var sim)"/>
+      <param name="cmd_vel_timeout" value="$(var walk_cmd_vel_timeout)" type="float"/>
     </node>
   </group>
   <group if="$(var kick)">

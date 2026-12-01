@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="host" default="127.0.0.1" description="RCSSServerMJ host"/>
+  <arg name="port" default="60000" description="RCSSServerMJ agent TCP port"/>
+  <arg name="team" default="BitBots" description="Team name on the simulation server"/>
+  <arg name="player_number" default="1" description="Player number within the simulation team"/>
+  <arg name="publish_clock" default="true" description="Publish server time to /clock in this ROS domain"/>
+  <arg name="startup_hold_timeout" default="0.0" description="Seconds to hold the first measured pose while waiting for joint_command; zero disables the hold"/>
+
+  <node pkg="bitbots_mujoco_sim" exec="rcssservermj_motion" name="rcssservermj_motion" output="screen">
+    <param name="host" value="$(var host)"/>
+    <param name="port" value="$(var port)"/>
+    <param name="team" value="$(var team)"/>
+    <param name="player_number" value="$(var player_number)"/>
+    <param name="publish_clock" value="$(var publish_clock)"/>
+    <param name="startup_hold_timeout" value="$(var startup_hold_timeout)" type="float"/>
+  </node>
+</launch>

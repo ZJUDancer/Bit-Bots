@@ -2,6 +2,7 @@
 
 import os
 import threading
+from time import sleep
 
 import rclpy
 from ament_index_python import get_package_share_directory
@@ -11,11 +12,12 @@ from builtin_interfaces.msg import Time as TimeMsg
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from dynamic_stack_decider.dsd import DSD
 from rcl_interfaces.msg import Parameter as ParameterMsg
-from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.experimental.events_executor import EventsExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.serialization import deserialize_message
+from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from ros2_numpy import numpify
 from sensor_msgs.msg import Imu, JointState
@@ -31,7 +33,8 @@ from bitbots_msgs.srv import ManualPenalize, SetTeachingMode
 
 class HardwareControlManager:
     def __init__(self, use_sim_time, simulation_active, visualization_active):
-        rclpy.init(args=None)
+        # The C++ host owns process signals and shuts down this context explicitly.
+        rclpy.init(args=None, signal_handler_options=SignalHandlerOptions.NO)
         node_name = "hcm_py"
 
         # Load parameters from yaml file because this is a hacky cpp python hybrid node for performance reasons
@@ -56,11 +59,20 @@ class HardwareControlManager:
         # Create own executor for Python part
         executor = EventsExecutor()
         executor.add_node(self.node)
-        self.spin_thread = threading.Thread(target=executor.spin, args=(), daemon=True)
+
+        def spin():
+            try:
+                executor.spin()
+            except ExternalShutdownException:
+                # The embedded Python context can shut down before the C++ host exits.
+                pass
+
+        self.spin_thread = threading.Thread(target=spin, daemon=True)
         self.spin_thread.start()
 
-        # Otherwise messages will get lost, bc the init is not finished
-        self.node.get_clock().sleep_for(Duration(seconds=0.5))
+        # Give ROS discovery time before creating the remaining interfaces. A
+        # simulated clock may not be available yet, for example on connection failure.
+        sleep(0.5)
         self.node.get_logger().debug("Starting hcm")
 
         # Create Dynamic Stack Decider Blackboard
@@ -98,6 +110,11 @@ class HardwareControlManager:
 
         # Announce the HCM startup
         speak("Starting HCM", self.blackboard.speak_publisher, priority=50)
+
+    def shutdown(self) -> None:
+        rclpy.try_shutdown()
+        self.spin_thread.join()
+        self.node.destroy_node()
 
     def tick(self):
         """

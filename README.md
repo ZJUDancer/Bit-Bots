@@ -78,3 +78,6 @@ naming, pull requests, labels, and project triage.
 ## More documentation
 
 Our documentation is hosted on [docs.bit-bots.de](https://docs.bit-bots.de/).
+
+To stand and walk with one PiPlus on an external RCSSServerMJ server, see the
+[RCSSServerMJ motion guide](src/bitbots_simulation/bitbots_mujoco_sim/README.md#run-with-the-bit-bots-motion-policy).

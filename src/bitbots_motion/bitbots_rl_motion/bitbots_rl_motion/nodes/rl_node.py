@@ -6,6 +6,7 @@ import numpy as np
 import onnxruntime as rt
 import rclpy
 from ament_index_python import get_package_share_directory
+from rclpy.executors import ExternalShutdownException
 from rclpy.experimental.events_executor import EventsExecutor
 from rclpy.node import Node
 
@@ -195,8 +196,10 @@ def create_main(input_node):
 
         try:
             executor.spin()
+        except (ExternalShutdownException, KeyboardInterrupt):
+            pass
         finally:
             node.destroy_node()
-            rclpy.shutdown()
+            rclpy.try_shutdown()
 
     return main

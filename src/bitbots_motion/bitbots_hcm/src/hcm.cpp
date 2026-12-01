@@ -31,15 +31,6 @@ class HCM_CPP : public rclcpp::Node {
     this->get_parameter("simulation_active", simulation_active);
     this->get_parameter("visualization_active", visualization_active);
 
-    // Initialize HCM logic
-    // Import Python module
-    // "from bitbots_hcm.humanoid_control_module import HardwareControlManager"
-    auto hcm_module = py::module::import("bitbots_hcm.humanoid_control_module");
-
-    // Create HCM object
-    // hcm = HardwareControlManager()
-    hcm_py_ = hcm_module.attr("HardwareControlManager")(use_sim_time, simulation_active, visualization_active);
-
     // Create publishers
     pub_controller_command_ = this->create_publisher<bitbots_msgs::msg::JointCommand>("joint_command", 1);
     pub_robot_state_ = this->create_publisher<bitbots_msgs::msg::RobotControlState>("robot_state", 1);
@@ -63,7 +54,14 @@ class HCM_CPP : public rclcpp::Node {
         "joint_states", 1, std::bind(&HCM_CPP::joint_state_callback, this, _1), high_hz_sub_options());
     imu_sub_ = this->create_subscription<sensor_msgs::msg::Imu>(
         "imu/data", 1, std::bind(&HCM_CPP::imu_callback, this, _1), high_hz_sub_options());
+
+    // Create the C++ interfaces before initializing the Python HCM. A signal during
+    // Python startup can shut down the C++ ROS context while this constructor runs.
+    auto hcm_module = py::module::import("bitbots_hcm.humanoid_control_module");
+    hcm_py_ = hcm_module.attr("HardwareControlManager")(use_sim_time, simulation_active, visualization_active);
   }
+
+  void shutdown_python() { hcm_py_.attr("shutdown")(); }
 
   rclcpp::SubscriptionOptions high_hz_sub_options() {
     // Setup a MutuallyExclusive callback group for each high frequency
@@ -235,6 +233,10 @@ void thread_spin(rclcpp::experimental::executors::EventsExecutor::SharedPtr exec
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<bitbots_hcm::HCM_CPP>();
+  if (!rclcpp::ok()) {
+    node->shutdown_python();
+    return 0;
+  }
 
   rclcpp::experimental::executors::EventsExecutor::SharedPtr exec =
       std::make_shared<rclcpp::experimental::executors::EventsExecutor>();
@@ -257,5 +259,6 @@ int main(int argc, char** argv) {
   // Join the thread
   thread_obj.join();
 
+  node->shutdown_python();
   rclcpp::shutdown();
 }

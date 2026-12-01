@@ -31,6 +31,9 @@ setup(
         ],
     },
     entry_points={
-        "console_scripts": ["sim = bitbots_mujoco_sim.main:main"],
+        "console_scripts": [
+            "sim = bitbots_mujoco_sim.main:main",
+            "rcssservermj_motion = bitbots_mujoco_sim.rcssservermj_node:main",
+        ],
     },
 )

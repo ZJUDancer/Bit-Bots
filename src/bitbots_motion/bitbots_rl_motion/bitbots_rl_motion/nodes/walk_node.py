@@ -21,7 +21,8 @@ class WalkNode(RLNode):
         self._gyro_handler = GyroHandler(self)
         self._gravity_handler = GravityHandler(self)
         self._joint_handler = JointHandler(self)
-        self._command_handler = CommandHandler(self)
+        timeout = self.declare_parameter("cmd_vel_timeout", 0.0).get_parameter_value().double_value
+        self._command_handler = CommandHandler(self, timeout=timeout)
         self._robot_state_handler = RobotStateHandler(self)
 
         # loading model
