@@ -72,6 +72,9 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
         "MALLOC_ARENA_MAX": "2",
     }
     server_env = {**environment, "RCSSSMJ_SIMPLE_VIEW": "0" if options.detailed_view else "1"}
+    # Let the server's own interpreter load its dependencies, independently of the ROS overlay.
+    server_env.pop("PYTHONPATH", None)
+    server_env.pop("PYTHONHOME", None)
     if os.environ.get("WSL_DISTRO_NAME") and not options.detailed_view and options.vision_mode == "symbolic":
         # Software OpenGL is the validated default for the light WSLg monitor.
         server_env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
