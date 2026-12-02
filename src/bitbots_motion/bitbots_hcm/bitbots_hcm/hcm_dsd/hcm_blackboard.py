@@ -17,7 +17,7 @@ from bitbots_msgs.srv import SetTeachingMode
 
 
 class HcmBlackboard:
-    def __init__(self, node: Node):
+    def __init__(self, node: Node, *, balance_on_game_stop: bool = False):
         self.node = node
 
         # Basic state
@@ -31,6 +31,7 @@ class HcmBlackboard:
         # Get parameters
         self.simulation_active: bool = self.node.get_parameter("simulation_active").value
         self.visualization_active: bool = self.node.get_parameter("visualization_active").value
+        self.balance_on_game_stop = self.simulation_active and balance_on_game_stop
 
         # Create service clients
         self.motor_switch_pub = self.node.create_publisher(PowerSwitch, "/power_switch_control", 10)

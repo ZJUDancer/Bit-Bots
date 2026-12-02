@@ -7,9 +7,12 @@ import struct
 from dataclasses import dataclass, field
 
 _LENGTH = struct.Struct("!I")
-_MAX_FRAME_BYTES = 1024 * 1024
+MAX_TEXT_FRAME_BYTES = 1024 * 1024
+MAX_RGBD_FRAME_BYTES = 16 * 1024 * 1024
+RGBD_MAGIC = b"RGBD"
+_RGBD_HEADER = struct.Struct("<4sBBHdIHH5fIII")
 _MAX_NESTING = 32
-_TOKEN = re.compile(r"\(|\)|[^\s()]+")
+_TOKEN = re.compile(r'\(|\)|"(?:\\.|[^"\\])*"|[^\s()]+')
 _TEAM_NAME = re.compile(r"[A-Za-z0-9_-]+")
 SExpression = list["str | SExpression"]
 
@@ -34,6 +37,19 @@ class MotionPerception:
     joint_efforts: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class RgbdFrame:
+    name: str
+    frame_id: int
+    time_ns: int
+    width: int
+    height: int
+    intrinsics: tuple[float, float, float, float]
+    depth_scale: float
+    rgb: bytes
+    depth: bytes
+
+
 def init_message(team: str, player_number: int) -> str:
     if not _TEAM_NAME.fullmatch(team):
         raise ValueError("team must contain only ASCII letters, digits, underscores, or hyphens")
@@ -47,14 +63,27 @@ def send_packet(connection: socket.socket, payload: str) -> None:
     connection.sendall(_LENGTH.pack(len(data)) + data)
 
 
-def initial_beam_message(packet: str, pose: list[float]) -> str:
-    """Encode only a configured placement, and only in the server's Initial state."""
+def initial_beam_message(packet: str, pose: list[float], *, team: str | None = None) -> str:
+    """Encode the configured Initial pose. RCSSServerMJ accepts world y on the wire."""
     if len(pose) != 3 or not all(math.isfinite(value) for value in pose):
         raise ValueError("initial_beam needs finite x, y and yaw in degrees")
-    games = [node for node in _expressions(packet) if node and node[0] == "GS"]
+    games = [node for node in parse_sexpressions(packet) if node and node[0] == "GS"]
     if len(games) != 1 or _field(games[0], "s") != ["initial"]:
         raise ProtocolError("Configured initial beam requires server state Initial; no in-play teleport is allowed")
-    return "(beam " + " ".join(f"{value:.9g}" for value in pose) + ")"
+    x, y, yaw = pose
+    if team is not None and y:
+        teams = [
+            node for node in games[0][1:]
+            if isinstance(node, list) and node and node[0] == "TI" and _field(node, "n") == [team]
+        ]
+        if len(teams) != 1:
+            raise ProtocolError(f"Initial placement needs one server team record for {team!r}")
+        side = _field(teams[0], "side")
+        if side == ["right"]:
+            y = -y
+        elif side != ["left"]:
+            raise ProtocolError("Initial placement needs a valid server team side")
+    return f"(beam {x:.9g} {y:.9g} {yaw:.9g})"
 
 
 def _read_exact(connection: socket.socket, size: int) -> bytes:
@@ -67,38 +96,52 @@ def _read_exact(connection: socket.socket, size: int) -> bytes:
     return bytes(data)
 
 
-def receive_packet(connection: socket.socket) -> str:
+def receive_payload(connection: socket.socket, max_bytes: int = MAX_TEXT_FRAME_BYTES) -> bytes:
     (size,) = _LENGTH.unpack(_read_exact(connection, _LENGTH.size))
-    if not 0 < size <= _MAX_FRAME_BYTES:
+    if not 0 < size <= max_bytes:
         raise ProtocolError(f"invalid TCP perception length: {size} bytes")
+    return _read_exact(connection, size)
+
+
+def decode_perception(payload: bytes) -> str:
+    if len(payload) > MAX_TEXT_FRAME_BYTES:
+        raise ProtocolError(f"invalid text perception length: {len(payload)} bytes")
     try:
-        return _read_exact(connection, size).decode("utf-8")
+        return payload.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise ProtocolError("expected a UTF-8 symbolic perception packet") from exc
+        raise ProtocolError("expected a UTF-8 perception packet") from exc
 
 
-def _expressions(packet: str) -> SExpression:
-    root: SExpression = []
-    stack = [root]
+def receive_packet(connection: socket.socket) -> str:
+    return decode_perception(receive_payload(connection))
+
+
+def parse_sexpressions(packet: str) -> list[SExpression]:
+    """Read the server's concatenated text expressions, preserving quoted atoms."""
+    roots: list[SExpression] = []
+    stack: list[SExpression] = []
     for match in _TOKEN.finditer(packet):
         token = match[0]
         if token == "(":
             if len(stack) >= _MAX_NESTING:
                 raise ProtocolError("excessive S-expression nesting")
             child: SExpression = []
-            stack[-1].append(child)
+            if stack:
+                stack[-1].append(child)
+            else:
+                roots.append(child)
             stack.append(child)
         elif token == ")":
-            if len(stack) == 1:
+            if not stack:
                 raise ProtocolError("unexpected closing parenthesis")
             stack.pop()
-        elif len(stack) == 1:
+        elif not stack:
             raise ProtocolError("expected a top-level S-expression")
         else:
             stack[-1].append(token)
-    if len(stack) != 1:
+    if stack:
         raise ProtocolError("unclosed S-expression")
-    return root
+    return roots
 
 
 def _field(node: SExpression, key: str) -> SExpression:
@@ -128,6 +171,65 @@ def _sensor_name(node: SExpression) -> str:
     return values[0]
 
 
+def rgbd_announcements(packet: str) -> set[tuple[str, int]]:
+    """Read the camera and frame IDs announcing separate binary TCP payloads."""
+    frames = set()
+    for node in parse_sexpressions(packet):
+        if not node or node[0] != "RGBD":
+            continue
+        name = _sensor_name(node)
+        frame = _field(node, "f")
+        if len(frame) != 1 or not isinstance(frame[0], str) or not re.fullmatch(r"[0-9]{1,10}", frame[0]):
+            raise ProtocolError("invalid RGB-D frame ID in announcement")
+        frame_id = int(frame[0])
+        if frame_id >= 2**32 or (name, frame_id) in frames:
+            raise ProtocolError("invalid or duplicate RGB-D frame ID in announcement")
+        frames.add((name, frame_id))
+    return frames
+
+
+def parse_rgbd(payload: bytes) -> RgbdFrame:
+    """Decode RCSSServerMJ RGB-D v1 with RGB8 and registered uint16 depth."""
+    if len(payload) < _RGBD_HEADER.size:
+        raise ProtocolError("truncated RGB-D header")
+    # RGB-D v1 header is little-endian. The four-byte outer TCP length is big-endian.
+    (
+        magic, version, flags, header_size, timestamp, frame_id, width, height,
+        fx, fy, cx, cy, scale, rgb_size, depth_size, name_size,
+    ) = _RGBD_HEADER.unpack_from(payload)
+    if (magic, version, flags) != (RGBD_MAGIC, 1, 3):
+        raise ProtocolError("expected RGB-D v1 with RGB8 and depth")
+    if not width or not height or not name_size or header_size != _RGBD_HEADER.size + name_size:
+        raise ProtocolError("invalid RGB-D dimensions or header size")
+    if rgb_size != width * height * 3 or depth_size != width * height * 2:
+        raise ProtocolError("invalid RGB-D image sizes")
+    if len(payload) != header_size + rgb_size + depth_size:
+        raise ProtocolError("RGB-D payload length does not match the header")
+    if not all(math.isfinite(value) for value in (timestamp, fx, fy, cx, cy, scale)) or min(fx, fy, scale) <= 0:
+        raise ProtocolError("invalid RGB-D timestamp or calibration")
+    if not 0 <= timestamp < 2**31:
+        raise ProtocolError("RGB-D capture time is outside the ROS timestamp range")
+    time_ns = round(timestamp * 10**9)
+    if time_ns >= 2**31 * 10**9:
+        raise ProtocolError("RGB-D capture time is outside the ROS timestamp range")
+    try:
+        name = payload[_RGBD_HEADER.size:header_size].decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ProtocolError("invalid RGB-D camera name") from exc
+    depth_offset = header_size + rgb_size
+    return RgbdFrame(
+        name=name,
+        frame_id=frame_id,
+        time_ns=time_ns,
+        width=width,
+        height=height,
+        intrinsics=(fx, fy, cx, cy),
+        depth_scale=scale,
+        rgb=payload[header_size:depth_offset],
+        depth=payload[depth_offset:],
+    )
+
+
 def parse_motion_perception(packet: str) -> MotionPerception:
     """Decode the time, joint feedback, and torso IMU from one packet."""
     timestamps: list[float] = []
@@ -135,8 +237,8 @@ def parse_motion_perception(packet: str) -> MotionPerception:
     joint_efforts: dict[str, float] = {}
     torso_fields = {"quat": ("torso_quat", "q", 4), "GYR": ("torso_gyro", "rt", 3), "ACC": ("torso_acc", "a", 3)}
     torso: dict[str, tuple[float, ...]] = {}
-    for node in _expressions(packet):
-        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+    for node in parse_sexpressions(packet):
+        if not node or not isinstance(node[0], str):
             raise ProtocolError("perception without an expression name")
         tag = node[0]
         if tag.lower() == "error":

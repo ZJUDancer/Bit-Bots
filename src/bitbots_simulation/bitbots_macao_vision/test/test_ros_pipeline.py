@@ -10,8 +10,8 @@ HAS_ROS = all(importlib.util.find_spec(name) is not None for name in ("rclpy", "
 
 if HAS_ROS:
     import rclpy
-    from geometry_msgs.msg import TransformStamped
     from bitbots_macao_vision.node import VisionAdapter
+    from geometry_msgs.msg import TransformStamped
     from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
     from rclpy.parameter import Parameter
@@ -61,7 +61,7 @@ class SharedClientPipelineTest(unittest.TestCase):
         ball = self.balls[-1]
         self.assertEqual(ball.header.stamp.sec, 1)
         self.assertEqual(ball.header.stamp.nanosec, 250_000_000)
-        self.assertEqual(ball.header.frame_id, "rcss_camera_optical")
+        self.assertEqual(ball.header.frame_id, "dancer_camera_optical_frame")
         self.assertAlmostEqual(ball.balls[0].center.z, 2)
         self.assertEqual(self.markings[-1].intersections[0].num_rays, 3)
         self.assertEqual(self.markings[-1].intersections[0].rays, [])
@@ -111,7 +111,7 @@ class SharedClientPipelineTest(unittest.TestCase):
         self.adapter.set_parameters([Parameter("publish_sparse_line_cloud", value=True)])
         transform = TransformStamped()
         transform.header.frame_id = "base_footprint"
-        transform.child_frame_id = "rcss_camera_optical"
+        transform.child_frame_id = "dancer_camera_optical_frame"
         transform.transform.rotation.w = 1.0
         transform.transform.translation.x = 1.0
         transform.transform.translation.y = 2.0

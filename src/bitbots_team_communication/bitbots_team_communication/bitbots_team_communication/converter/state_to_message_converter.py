@@ -154,13 +154,14 @@ class StateToMessageConverter:
 
         if state.gamestate is not None:
             message = convert_gamestate(state.gamestate, message)
-        if state.pose is not None:
-            message = convert_current_pose(state.pose, message)
+        message = convert_current_pose(state.pose, message)
         if state.cmd_vel is not None:
             message = convert_walk_command(state.cmd_vel, state.cmd_vel_time, message)
         if state.move_base_goal is not None:
             message = convert_target_position(state.move_base_goal, message)
-        if state.ball is not None:
+        if state.ball is None:
+            self.default_to_large_covariance(message.ball)
+        else:
             message = convert_ball_position(state.ball, state.ball_velocity, state.ball_covariance, message)
         if state.seen_robots is not None:
             message = convert_seen_robots(state.seen_robots, message)

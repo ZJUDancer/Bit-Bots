@@ -130,7 +130,7 @@ def team_info(node):
     }
 
 
-def convert_game_state(text, identity):
+def convert_game_state(text, identity, expected_goalkeeper=0):
     """Return (simulation timestamp, ROS field dictionary), or None when GS is absent."""
     roots = parse(text)
     games = [node for node in roots if node and node[0] == "GS"]
@@ -150,6 +150,8 @@ def convert_game_state(text, identity):
     if len(teams) != 2 or len(by_name) != 2 or set(by_name) != {identity.team, identity.opponent}:
         raise ValueError("GS team names do not match configured own/opponent names")
     own, rival = by_name[identity.team], by_name[identity.opponent]
+    if expected_goalkeeper and own["goalkeeper"] != expected_goalkeeper:
+        raise ValueError(f"Server goalkeeper is #{own['goalkeeper']}; the configured goalkeeper is #{expected_goalkeeper}")
     if sorted(own["players"]) != list(range(1, identity.players_per_team + 1)):
         raise ValueError("Own RI roster is incomplete; missing players are not unpenalized defaults")
     phase, first_half = enum(game, "gp", PHASES)

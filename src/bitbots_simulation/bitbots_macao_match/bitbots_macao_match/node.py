@@ -22,6 +22,7 @@ class GameStateAdapter(Node):
         for item in fields(Identity):
             identity[item.name] = self.declare_parameter(item.name, "" if item.type is str else -1).value
         self.identity = Identity(**identity)
+        self.goalkeeper = self.declare_parameter("goalkeeper", 0).value
         self.timeout = self.declare_parameter("state_timeout", 1.0).value
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("state_timeout must be finite and positive")
@@ -38,7 +39,7 @@ class GameStateAdapter(Node):
 
     def on_raw(self, raw):
         try:
-            converted = convert_game_state(raw.data, self.identity)
+            converted = convert_game_state(raw.data, self.identity, self.goalkeeper)
             if converted is None:
                 return
             stamp, values = converted

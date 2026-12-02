@@ -6,6 +6,9 @@ from dataclasses import dataclass
 
 from bitbots_mujoco_sim.rcssservermj_protocol import MotionPerception, ProtocolError
 
+PIPLUS_RGBD_SENSOR = "rgbd"
+PIPLUS_LEFT_EYE_FRAME = "dancer_camera_optical_frame"
+
 
 @dataclass(frozen=True)
 class JointMapping:

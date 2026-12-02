@@ -2,7 +2,7 @@ import socket
 
 from rclpy.node import Node
 
-from bitbots_team_communication.network import resolve_target_ip
+from bitbots_team_communication.network import local_team_ports, resolve_target_ip
 
 
 class SocketCommunication:
@@ -22,7 +22,7 @@ class SocketCommunication:
         if self.target_ip.is_loopback:
             # local mode on loopback device, bind to port depending on bot id and team id
             local_target_ports: list[int] = node.get_parameter("local_target_ports").value
-            self.target_ports = [port + 10 * team_id for port in local_target_ports]
+            self.target_ports = local_team_ports(local_target_ports, team_id)
             self.receive_port = self.target_ports[robot_id - 1]
         else:
             target_port: int = node.get_parameter("target_port").value
@@ -45,11 +45,13 @@ class SocketCommunication:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.bind(("0.0.0.0", self.receive_port))
+        sock.settimeout(0.5)
         return sock
 
     def close_connection(self):
-        if self.is_setup():
-            self.socket.close()  # type: ignore[union-attr]
+        if self.socket is not None:
+            self.socket.close()
+            self.socket = None
             self.logger.info("Connection closed.")
 
     def receive_message(self) -> bytes | None:

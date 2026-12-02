@@ -22,7 +22,8 @@ class WalkNode(RLNode):
         self._gravity_handler = GravityHandler(self)
         self._joint_handler = JointHandler(self)
         timeout = self.declare_parameter("cmd_vel_timeout", 0.0).get_parameter_value().double_value
-        self._command_handler = CommandHandler(self, timeout=timeout)
+        balance_on_game_stop = self.declare_parameter("balance_on_game_stop", False).value
+        self._command_handler = CommandHandler(self, timeout=timeout, balance_on_game_stop=balance_on_game_stop)
         self._robot_state_handler = RobotStateHandler(self)
 
         # loading model
@@ -66,10 +67,12 @@ class WalkNode(RLNode):
                 np.array([0.0, np.pi], dtype=np.float32),
                 np.array([np.pi, 0.0], dtype=np.float32),
             ]
-            nearest = min(anchors, key=lambda a: np.linalg.norm(phase - a))
-            if np.linalg.norm(phase - nearest) < 0.1:
-                self._phase.set_phase(nearest)
-                return
+            for anchor in anchors:
+                # pi and -pi represent the same contact phase.
+                error = (phase - anchor + np.pi) % (2 * np.pi) - np.pi
+                if np.all(np.abs(error) < 0.1):
+                    self._phase.set_phase(anchor)
+                    return
         phase_tp1 = phase + self._phase.get_phase_dt()
         self._phase.set_phase(np.fmod(phase_tp1 + np.pi, 2 * np.pi) - np.pi)
 

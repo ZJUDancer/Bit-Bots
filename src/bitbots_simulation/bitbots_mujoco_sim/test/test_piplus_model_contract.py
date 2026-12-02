@@ -111,7 +111,12 @@ def test_server_preserves_native_dynamics_and_protocol_joint_coordinates(models)
     commands = MotorCommands({joint.name: (3.0, 0.2) for joint in JOINTS}, 0.25)
     hinges = []
     for joint in JOINTS:
-        coordinate = data.qpos[server.joint(joint.name).qposadr[0]]
+        model_joint = server.joint(joint.name)
+        coordinate = data.qpos[model_joint.qposadr[0]]
+        assert server.sensor(joint.sensor).objid[0] == model_joint.id
+        assert server.sensor("d" + joint.sensor).objid[0] == model_joint.id
+        for suffix in ("tau", "pos", "vel"):
+            assert server.actuator(f"{joint.actuator}_{suffix}").trnid[0] == model_joint.id
         assert data.sensor(joint.sensor).data[0] == coordinate
         assert data.actuator(joint.actuator + "_pos").length[0] == coordinate
         hinges.append(f"(HJ (n {joint.sensor})(ax {math.degrees(coordinate)})(vx 0))")
@@ -126,7 +131,7 @@ def test_server_preserves_native_dynamics_and_protocol_joint_coordinates(models)
 
 @pytest.mark.parametrize("scale", [-0.05, 0.0, 0.05])
 def test_camera_tf_matches_actual_server_with_joint_motion(models, scale):
-    mujoco, server, _ = models
+    mujoco, server, native = models
     data = mujoco.MjData(server)
     angles = {}
     for index, joint in enumerate(JOINTS):
@@ -144,6 +149,14 @@ def test_camera_tf_matches_actual_server_with_joint_motion(models, scale):
     np.testing.assert_allclose(
         tf["dancer_camera_optical_frame"][:3, :3], data.site_xmat[camera].reshape(3, 3) @ optical_axes, atol=1e-7
     )
+    rgbd = server.camera("rgbd").id
+    np.testing.assert_allclose(server.cam_pos[rgbd], native.cam_pos[native.camera("head_camera").id], atol=1e-9)
+    np.testing.assert_allclose(data.site_xpos[camera], data.cam_xpos[rgbd], atol=1e-7)
+    np.testing.assert_allclose(
+        tf["dancer_camera_optical_frame"][:3, :3],
+        data.cam_xmat[rgbd].reshape(3, 3) @ np.diag([1, -1, -1]),
+        atol=1e-7,
+    )
     for joint in JOINTS:
         link = joint.name.removesuffix("_joint") + "_link"
         body = server.joint(joint.name).bodyid[0]
@@ -157,3 +170,17 @@ def test_urdf_does_not_gain_a_waist(symbolic):
     joints = selected_urdf_joints(symbolic)
     assert not any(joint.get("name") == "waist_yaw_joint" for joint in joints)
     assert any(joint.get("name") == "torso_joint" for joint in joints)
+
+
+def test_simulation_uses_the_left_eye_offset():
+    joints = {joint.get("name"): joint for joint in selected_urdf_joints(True)}
+    simulation_eye = joints["dancer_camera_optical_joint"]
+    left_eye = joints["camera_joint_left_uncalibrated"]
+    right_eye = joints["camera_joint_right_uncalibrated"]
+    assert simulation_eye.find("parent").get("link") == left_eye.find("parent").get("link")
+
+    def position(joint):
+        return np.fromstring(joint.find("origin").get("xyz"), sep=" ")
+
+    np.testing.assert_array_equal(position(simulation_eye), position(left_eye))
+    assert position(simulation_eye)[1] > position(right_eye)[1]

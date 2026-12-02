@@ -269,7 +269,7 @@ class Localization {
   /**
    * Gets the and convert motion / odometry information
    */
-  void getMotion();
+  bool getMotion();
 };
 };  // namespace bitbots_localization
 

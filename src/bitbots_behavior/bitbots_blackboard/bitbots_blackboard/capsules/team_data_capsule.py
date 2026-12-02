@@ -3,7 +3,6 @@ from typing import Literal, Optional
 import numpy as np
 from bitbots_utils.utils import get_parameters_from_other_node
 from geometry_msgs.msg import PointStamped, Pose
-from rclpy.duration import Duration
 from rclpy.time import Time
 from ros2_numpy import numpify
 from std_msgs.msg import Float32
@@ -26,11 +25,8 @@ class TeamDataCapsule(AbstractBlackboardCapsule):
         params = get_parameters_from_other_node(self._node, "parameter_blackboard", ["role"])
         self.role = params["role"]
 
-        # Data
-        # indexed with one to match robot ids
+        # Keep only data actually received, indexed by jersey number.
         self.team_data: dict[int, TeamData] = {}
-        for i in range(1, 7):
-            self.team_data[i] = TeamData()
         self.times_to_ball = dict()
         self.own_time_to_ball = 9999.0
         self.last_time_team_mate_kicked = None
@@ -70,6 +66,7 @@ class TeamDataCapsule(AbstractBlackboardCapsule):
         # Config
         self.data_timeout: float = float(self._node.get_parameter("team_data_timeout").value)
         self.ball_max_covariance: float = float(self._node.get_parameter("ball_max_covariance").value)
+        self.team_pose_max_covariance: float = float(self._node.get_parameter("team_pose_max_covariance").value)
 
     @cached_capsule_function
     def time(self) -> Time:
@@ -81,11 +78,12 @@ class TeamDataCapsule(AbstractBlackboardCapsule):
         Checks if a team data message from a given robot is valid.
         Meaning it is not too old and the robot is not penalized.
         """
-        return (
-            self.time() - Time.from_msg(data.header.stamp) < Duration(seconds=self.data_timeout)
-            and self.time().nanoseconds / 1e9 > self.data_timeout  # Handle edge case at simulation start
-            and data.state != TeamData.STATE_PENALIZED
-        )
+        age = self.time() - Time.from_msg(data.header.stamp)
+        return 0 <= age.nanoseconds < self.data_timeout * 1e9 and data.state == TeamData.STATE_UNPENALIZED
+
+    def has_valid_team_pose(self, data: TeamData) -> bool:
+        covariance = data.robot_position.covariance
+        return self.is_valid(data) and all(0 <= covariance[i] < self.team_pose_max_covariance for i in (0, 7))
 
     @cached_capsule_function
     def is_goalie_handling_ball(self) -> bool:
@@ -185,7 +183,7 @@ class TeamDataCapsule(AbstractBlackboardCapsule):
         poses = []
         data: TeamData
         for data in self.team_data.values():
-            if self.is_valid(data) and (data.strategy.role != Strategy.ROLE_GOALIE or count_goalies):
+            if self.has_valid_team_pose(data) and (data.strategy.role != Strategy.ROLE_GOALIE or count_goalies):
                 poses.append(data.robot_position.pose)
         return poses
 
@@ -206,7 +204,7 @@ class TeamDataCapsule(AbstractBlackboardCapsule):
         robot_poses = {}
         data: TeamData
         for data in self.team_data.values():
-            if self.is_valid(data):
+            if self.has_valid_team_pose(data):
                 pose = data.robot_position.pose
                 robot_poses[data.robot_id] = [
                     pose.position.x,

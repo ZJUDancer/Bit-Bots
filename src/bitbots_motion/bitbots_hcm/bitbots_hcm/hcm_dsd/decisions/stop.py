@@ -19,7 +19,7 @@ class Stop(AbstractHCMDecisionElement):
 
 class GameControllerStop(AbstractHCMDecisionElement):
     """
-    Handles manual stops
+    Handles referee stops
     """
 
     def perform(self, reevaluate=False):
@@ -31,3 +31,11 @@ class GameControllerStop(AbstractHCMDecisionElement):
 
     def get_reevaluate(self):
         return True
+
+
+class BalanceOnGameStop(AbstractHCMDecisionElement):
+    def perform(self, reevaluate=False):
+        return "BALANCE" if self.blackboard.balance_on_game_stop else "HOLD"
+
+    def get_reevaluate(self):
+        return False

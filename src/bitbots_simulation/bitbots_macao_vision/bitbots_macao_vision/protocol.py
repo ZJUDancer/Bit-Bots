@@ -1,28 +1,10 @@
 """Parse the shared client's decoded S-expression messages without owning transport."""
 
 import math
-import re
 
+from bitbots_mujoco_sim.rcssservermj_protocol import parse_sexpressions as parse
 
-def parse(text):
-    tokens = re.findall(r'\(|\)|"(?:\\.|[^"\\])*"|[^\s()]+', text)
-    roots, stack = [], []
-    for token in tokens:
-        if token == "(":
-            node = []
-            (stack[-1] if stack else roots).append(node)
-            stack.append(node)
-        elif token == ")":
-            if not stack:
-                raise ValueError("Unmatched closing parenthesis")
-            stack.pop()
-        else:
-            if not stack:
-                raise ValueError("Atom outside expression")
-            stack[-1].append(token)
-    if stack:
-        raise ValueError("Unclosed expression")
-    return roots
+__all__ = ["child", "numbers", "parse", "values"]
 
 
 def child(node, tag):

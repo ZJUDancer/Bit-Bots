@@ -6,6 +6,7 @@ import time
 from collections import deque
 
 import rclpy
+from bitbots_mujoco_sim.rcssservermj_piplus import PIPLUS_LEFT_EYE_FRAME
 from geometry_msgs.msg import PointStamped
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
@@ -24,7 +25,7 @@ class VisionAdapter(Node):
     def __init__(self):
         super().__init__("macao_vision_adapter")
         self.declare_parameter("input_topic", "rcss/perception_raw")
-        self.declare_parameter("frame_id", "rcss_camera_optical")
+        self.declare_parameter("frame_id", PIPLUS_LEFT_EYE_FRAME)
         self.declare_parameter("publish_sparse_line_cloud", False)
         self.declare_parameter("own_team", "")
         self.declare_parameter("line_cloud_frame", "base_footprint")

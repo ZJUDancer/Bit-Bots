@@ -3,6 +3,10 @@ body_behavior:
     authoritative_kickoff_release: false
     # Data older than this is seen as non existent
     team_data_timeout: 2
+    # Maximum x/y variance of a teammate pose used for formation and path planning.
+    team_pose_max_covariance: 4.0
+    # A server-assigned jersey, or zero to use Bit-Bots' dynamic goalkeeper assignment.
+    formation_goalkeeper: 0
 
     # The roles that are used in the initial role configuration.
     roles:

@@ -1,4 +1,5 @@
 import socket
+from collections.abc import Sequence
 from ipaddress import IPv4Address
 from pathlib import Path
 
@@ -9,6 +10,14 @@ SYS_CLASS_NET = Path("/sys/class/net")
 
 class WifiInterfaceError(RuntimeError):
     pass
+
+
+def local_team_ports(base_ports: Sequence[int], team_id: int) -> list[int]:
+    """Apply the native Bit-Bots loopback team offset to each jersey's base port."""
+    ports = [port + 10 * team_id for port in base_ports]
+    if any(not 1 <= port <= 65535 for port in ports):
+        raise ValueError("Local team ports exceed the UDP range after the team ID offset")
+    return ports
 
 
 def resolve_target_ip(configured_target_ip: str, in_sim: bool) -> tuple[IPv4Address, str | None]:

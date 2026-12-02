@@ -30,6 +30,7 @@ class RobotFilter(Node):
         self.robot_merge_distance = self.declare_parameter("robot_merge_distance", 0.5).value
         self.robot_storage_time = self.declare_parameter("robot_storage_time", 10e9).value
         self.team_data_timeout = self.declare_parameter("team_data_timeout", 1e9).value
+        self.team_pose_max_covariance = self.declare_parameter("team_pose_max_covariance", 4.0).value
 
         self.create_subscription(
             sv3dm.RobotArray,
@@ -80,7 +81,13 @@ class RobotFilter(Node):
             return robot
 
         def is_team_data_fresh(msg: TeamData) -> bool:
-            return (self.get_clock().now() - Time.from_msg(msg.header.stamp)).nanoseconds < self.team_data_timeout
+            age = (self.get_clock().now() - Time.from_msg(msg.header.stamp)).nanoseconds
+            covariance = msg.robot_position.covariance
+            return (
+                0 <= age < self.team_data_timeout
+                and msg.state == TeamData.STATE_UNPENALIZED
+                and all(0 <= covariance[i] < self.team_pose_max_covariance for i in (0, 7))
+            )
 
         # We don't need the time stamps and we want a new list, so the team data is only applied temporarily
         robots = [robot_msg for robot_msg, _ in self.robots]

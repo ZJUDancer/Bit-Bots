@@ -13,6 +13,7 @@ setup(
         ("share/bitbots_macao_match/config", glob("config/*.yaml")),
     ],
     install_requires=["setuptools"],
+    extras_require={"test": ["pytest"]},
     zip_safe=True,
     maintainer="ZJUDancer",
     maintainer_email="local@example.invalid",
@@ -22,5 +23,6 @@ setup(
         "game_state_adapter = bitbots_macao_match.node:main",
         "check_domain = bitbots_macao_match.check_domain:main",
         "run_team = bitbots_macao_match.team:main",
+        "run_local_match = bitbots_macao_match.local_match:main",
     ]},
 )

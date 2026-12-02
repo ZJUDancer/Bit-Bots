@@ -11,14 +11,6 @@ Localization::Localization(std::shared_ptr<rclcpp::Node> node)
       tf_buffer_(std::make_shared<tf2_ros::Buffer>(node->get_clock())),
       tf_listener_(std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, node)),
       br(std::make_shared<tf2_ros::TransformBroadcaster>(node)) {
-  // Wait for transforms to become available and init them
-  bitbots_utils::wait_for_tf(node->get_logger(), node->get_clock(), tf_buffer_.get(),
-                             {config_.ros.base_footprint_frame}, config_.ros.odom_frame);
-
-  // Get the initial transform from odom to base_footprint
-  previousOdomTransform_ = tf_buffer_->lookupTransform(config_.ros.odom_frame, config_.ros.base_footprint_frame,
-                                                       rclcpp::Time(0), rclcpp::Duration::from_nanoseconds(1e9 * 20.0));
-
   // Init subscribers
   line_point_cloud_subscriber_ = node->create_subscription<sm::msg::PointCloud2>(
       config_.ros.line_pointcloud_topic, 1, std::bind(&Localization::LinePointcloudCallback, this, _1));
@@ -145,6 +137,10 @@ void Localization::updateParams(bool force_reload) {
 }
 
 void Localization::run_filter_one_step() {
+  // The simulator can start publishing odometry after localization has launched.
+  if (!getMotion()) {
+    return;
+  }
   timer_callback_count_++;
 
   // Check for new parameters and recreate necessary components if needed
@@ -154,9 +150,6 @@ void Localization::run_filter_one_step() {
   if (observe_) {
     updateMeasurements();
   }
-
-  // Get the odometry offset since the last cycle
-  getMotion();
 
   // Drops the diffusion noise back to normal if it was bumped by a reset/init.
   // Increasing the noise helps with the initial localization.
@@ -310,13 +303,21 @@ void Localization::updateMeasurements() {
   }
 }
 
-void Localization::getMotion() {
+bool Localization::getMotion() {
   geometry_msgs::msg::TransformStamped transformStampedNow;
+  linear_movement_ = gm::msg::Vector3{};
+  rotational_movement_ = gm::msg::Vector3{};
 
   try {
     // Get current odometry transform
     transformStampedNow =
         tf_buffer_->lookupTransform(config_.ros.odom_frame, config_.ros.base_footprint_frame, rclcpp::Time(0));
+
+    if (previousOdomTransform_.header.frame_id.empty() ||
+        rclcpp::Time(transformStampedNow.header.stamp) <= rclcpp::Time(previousOdomTransform_.header.stamp)) {
+      previousOdomTransform_ = transformStampedNow;
+      return true;
+    }
 
     // Convert Msgs to tf2 transforms that support mathematical operations
     tf2::Transform transformNow, transformPreviousOdom;
@@ -331,35 +332,26 @@ void Localization::getMotion() {
     rotational_movement_.z = tf2::getYaw(movement.getRotation());
 
     // Get the time delta between the two transforms
-    double time_delta = rclcpp::Time(transformStampedNow.header.stamp).seconds() -
-                        rclcpp::Time(previousOdomTransform_.header.stamp).seconds();
+    const auto elapsed = rclcpp::Time(transformStampedNow.header.stamp) - rclcpp::Time(previousOdomTransform_.header.stamp);
+    const double time_delta = elapsed.seconds();
 
-    // Check if we already applied the motion for this time step
-    if (time_delta > 0) {
-      // Calculate normalized motion (motion per second)
-      auto linear_movement_normalized_x = linear_movement_.x / time_delta;
-      auto linear_movement_normalized_y = linear_movement_.y / time_delta;
-      auto rotational_movement_normalized_z = rotational_movement_.z / time_delta;
-
-      // Check if the robot moved an unreasonable amount and drop the motion if it did
-      if (std::abs(linear_movement_normalized_x) > config_.misc.max_motion_linear or
-          std::abs(linear_movement_normalized_y) > config_.misc.max_motion_linear or
-          std::abs(std::remainder(rotational_movement_normalized_z, 2 * M_PI)) > config_.misc.max_motion_angular) {
-        rotational_movement_.z = 0;
-        linear_movement_.x = 0;
-        linear_movement_.y = 0;
-        RCLCPP_WARN(node_->get_logger(), "Robot moved an unreasonable amount, dropping motion.");
-      }
-    } else {
-      RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
-                           "Time step delta of zero encountered! Odometry is unavailable.");
+    // Drop motion that exceeds the localization speed limits.
+    if (std::abs(linear_movement_.x / time_delta) > config_.misc.max_motion_linear or
+        std::abs(linear_movement_.y / time_delta) > config_.misc.max_motion_linear or
+        std::abs(std::remainder(rotational_movement_.z / time_delta, 2 * M_PI)) > config_.misc.max_motion_angular) {
+      linear_movement_ = gm::msg::Vector3{};
+      rotational_movement_ = gm::msg::Vector3{};
+      RCLCPP_WARN(node_->get_logger(), "Robot moved an unreasonable amount, dropping motion.");
     }
 
     // Set the variable for the transform of the previous step to the transform of the current step, because we finished
     // this step.
     previousOdomTransform_ = transformStampedNow;
+    return true;
   } catch (const tf2::TransformException& ex) {
-    RCLCPP_WARN(node_->get_logger(), "Could not acquire motion for odom transforms: %s", ex.what());
+    RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000,
+                         "Waiting for odometry before updating localization: %s", ex.what());
+    return false;
   }
 }
 

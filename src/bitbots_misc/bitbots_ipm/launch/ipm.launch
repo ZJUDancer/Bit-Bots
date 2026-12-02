@@ -4,6 +4,7 @@
     <arg name="full_image" default="false" description="Whether to project the full-size RGB image for debugging or showcasing"/>
     <arg name="markers" default="true" description="Whether to publish markers for visualization of the detected objects in RViz"/>
     <arg name="rviz" default="false" description="Whether to start RViz with the ipm configuration"/>
+    <arg name="ball_diameter" default="0.153" description="Ball diameter in metres for projection and markers"/>
 
     <node pkg="ipm_image_node" exec="ipm" name="ipm_line_mask" output="screen">
         <remap to="/zed/zed_node/rgb/camera_info" from="camera_info"/>
@@ -18,6 +19,7 @@
     <node pkg="soccer_ipm" exec="ipm" name="soccer_ipm" output="screen">
         <remap to="/zed/zed_node/rgb/camera_info" from="camera_info"/>
         <param from="$(find-pkg-share bitbots_ipm)/config/soccer_ipm.yaml" />
+        <param name="balls.ball_diameter" value="$(var ball_diameter)" type="float"/>
         <param name="use_sim_time" value="$(var sim)"/>
     </node>
 
@@ -42,8 +44,7 @@
             <remap to="/robots_relative" from="soccer_vision_3d/robots"/>
             <remap to="/obstacles_relative" from="soccer_vision_3d/obstacles"/>
             <remap to="/markings_relative" from="soccer_vision_3d/markings"/>
-            <!-- IMPORTANT: Ball diameter is ALSO defined in the soccer_ipm config file -->
-            <param name="ball_diameter" value="0.153"/>
+            <param name="ball_diameter" value="$(var ball_diameter)" type="float"/>
             <param name="use_sim_time" value="$(var sim)"/>
         </node>
     </group>

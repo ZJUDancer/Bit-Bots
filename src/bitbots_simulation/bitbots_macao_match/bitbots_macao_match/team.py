@@ -6,11 +6,21 @@ import signal
 import subprocess
 import time
 from dataclasses import replace
+from ipaddress import IPv4Address
 from pathlib import Path
 
 import yaml
+from bitbots_team_communication.network import local_team_ports
 
 from bitbots_macao_match.game_state import Identity, integer
+from bitbots_macao_match.team_network import team_communication_parameters
+
+
+def read_match_config(source):
+    if isinstance(source, Path):
+        with source.open(encoding="utf-8") as stream:
+            return yaml.safe_load(stream)
+    return source
 
 
 def load_robots(path):
@@ -21,9 +31,12 @@ def load_robots(path):
     robots, domains, players, rosters = [], set(), set(), {}
     for item in config["robots"]:
         domain = integer(item["domain"], 0, 232)
-        source = (path.parent / item["match_config"]).resolve()
-        with source.open(encoding="utf-8") as stream:
-            match = yaml.safe_load(stream)
+        source = item["match_config"]
+        if isinstance(source, str):
+            source = (path.parent / source).resolve()
+        match = read_match_config(source)
+        if not isinstance(match, dict) or not isinstance(match.get("identity"), dict):
+            raise ValueError("Each robot needs a match_config file or an inline mapping with identity")
         identity = Identity(**match["identity"])
         key = (identity.team, identity.player)
         if domain in domains or key in players:
@@ -34,6 +47,8 @@ def load_robots(path):
         if replace(identity, player=previous.player) != previous:
             raise ValueError(f"Inconsistent team identities for {identity.team}")
         robots.append((domain, source, identity))
+    if len(rosters) > 2:
+        raise ValueError("RCSSServerMJ supports two opposing teams in one match")
     for name, identity in rosters.items():
         actual = sorted(player for team, player in players if team == name)
         if actual != list(range(1, identity.players_per_team + 1)):
@@ -46,6 +61,29 @@ def load_robots(path):
     return robots
 
 
+def validate_team_networks(robots):
+    loopback_channels = {}
+    goalkeepers = {}
+    occupied = set()
+    for _, source, identity in robots:
+        config = read_match_config(source)
+        network = team_communication_parameters(config, identity)
+        if identity.players_per_team > 1:
+            goalkeeper = integer(config.get("goalkeeper", 1), 1, identity.players_per_team)
+            if goalkeeper != goalkeepers.setdefault(identity.team, goalkeeper):
+                raise ValueError(f"Teammates in {identity.team} must agree on the goalkeeper jersey")
+        if IPv4Address(network["target_ip"]).is_loopback:
+            ports = local_team_ports(network["local_target_ports"], identity.team_id)
+            if ports != loopback_channels.setdefault(identity.team, ports):
+                raise ValueError(f"Teammates in {identity.team} must use the same ordered UDP port list")
+            port = ports[identity.player - 1]
+        else:
+            port = network["receive_port"]
+        if port in occupied:
+            raise ValueError(f"Multiple local robots would bind team UDP port {port}")
+        occupied.add(port)
+
+
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("team_config", type=Path)
@@ -53,8 +91,17 @@ def main(args=None):
     parser.add_argument("--port", type=int, default=60000)
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--teamcom", action="store_true")
+    parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
+    parser.add_argument("--startup-socket-timeout", type=float, default=75.0,
+                        help="Seconds to wait for initial scene assembly (default: %(default)s)")
+    parser.add_argument("--socket-timeout", type=float, default=30.0,
+                        help="Seconds between server packets, including scene rebuilds (default: %(default)s)")
+    parser.add_argument("--startup-hold-timeout", type=float, default=75.0,
+                        help="Seconds to wait for the first joint command (default: %(default)s)")
     options = parser.parse_args(args)
     robots = load_robots(options.team_config.resolve())
+    if options.teamcom:
+        validate_team_networks(robots)
     processes, files = [], []
     options.logs.mkdir(parents=True, exist_ok=True)
     try:
@@ -70,12 +117,22 @@ def main(args=None):
             environment.setdefault("PYTHONPYCACHEPREFIX", str(options.logs.resolve() / ".python-cache"))
             log = (options.logs / f"{identity.team}-{identity.player}-domain-{domain}.log").open("w")
             files.append(log)
+            if isinstance(source, dict):
+                generated = options.logs.resolve() / "match-configs"
+                generated.mkdir(exist_ok=True)
+                match = generated / f"{identity.team}-{identity.player}.yaml"
+                match.write_text(yaml.safe_dump(source, sort_keys=False), encoding="utf-8")
+                source = match
             command = [
                 "ros2", "launch", "bitbots_macao_match", "macao_match.launch.py",
                 f"match_config:={source}", f"host:={options.host}", f"port:={options.port}",
-                "localization:=true", "publish_sparse_line_cloud:=true", "path_planning:=true",
+                f"vision_mode:={options.vision_mode}", "localization:=true", "path_planning:=true",
                 "behavior:=true", "kick:=true", f"teamcom:={str(options.teamcom).lower()}",
+                f"startup_socket_timeout:={options.startup_socket_timeout}", f"socket_timeout:={options.socket_timeout}",
+                f"startup_hold_timeout:={options.startup_hold_timeout}",
             ]
+            if options.vision_mode == "symbolic":
+                command.append("publish_sparse_line_cloud:=true")
             process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
                                        start_new_session=True)
             processes.append(process)

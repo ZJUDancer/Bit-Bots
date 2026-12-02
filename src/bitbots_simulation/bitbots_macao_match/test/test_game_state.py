@@ -3,7 +3,6 @@
 from dataclasses import replace
 
 import pytest
-
 from bitbots_macao_match.game_state import Identity, convert_game_state
 
 IDENTITY = Identity("Ours", "Rival", 6, 7, 1, 2, 0, 0, 0, 1, 1)
@@ -93,6 +92,12 @@ def test_no_gs_is_not_a_default_playing_state():
 
 def test_opponent_can_have_partial_or_empty_roster():
     assert convert_game_state(packet(rival="(RI (id 3))"), IDENTITY)[1]["rival_score"] == 1
+
+
+def test_server_goalkeeper_must_match_the_formation_configuration():
+    assert convert_game_state(packet(), IDENTITY, expected_goalkeeper=1)
+    with pytest.raises(ValueError, match="Server goalkeeper is #1"):
+        convert_game_state(packet(), IDENTITY, expected_goalkeeper=2)
 
 
 @pytest.mark.parametrize("changes", [

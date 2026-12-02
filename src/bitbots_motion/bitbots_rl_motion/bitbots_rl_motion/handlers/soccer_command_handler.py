@@ -1,5 +1,6 @@
 import math
 import time
+from threading import Lock
 from typing import Optional
 
 import numpy as np
@@ -12,6 +13,7 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.time import Time
+from std_msgs.msg import Bool
 
 from bitbots_msgs.action import Kick
 from bitbots_rl_motion.handlers import Handler
@@ -60,7 +62,7 @@ class SoccerCommandHandler(Handler):
         trained with.
     """
 
-    def __init__(self, node):
+    def __init__(self, node, *, balance_on_game_stop: bool = False):
         self._node = node
 
         self._default_kick_timeout = float(node.get_parameter("command.kick_timeout").value)
@@ -91,6 +93,11 @@ class SoccerCommandHandler(Handler):
         self._kick_abort_requested = False
         self._post_kick_command_active = False
         self._post_stabilization_stop_active = False
+        self._goal_lock = Lock()
+        self._goal_generation: int | None = None
+        self._game_stop_state = (balance_on_game_stop, 0)
+        if balance_on_game_stop:
+            self._node.create_subscription(Bool, "game_controller/stop_msg", self._game_stop_callback, 1)
 
         self._kick_speed = 0.0
         # Requested heading in the body frame at goal receipt (atan2(y, x)); used
@@ -130,6 +137,15 @@ class SoccerCommandHandler(Handler):
     def _ball_callback(self, msg: PoseWithCovarianceStamped) -> None:
         self._ball_pose = msg
 
+    def _game_stop_callback(self, msg: Bool) -> None:
+        stopped, generation = self._game_stop_state
+        # Invalidate an accepted goal even if play resumes before its next action check.
+        self._game_stop_state = (msg.data, generation + int(msg.data and not stopped))
+
+    @property
+    def game_stopped(self) -> bool:
+        return self._game_stop_state[0]
+
     def _get_ball_pos(self) -> Optional[np.ndarray]:
         if self._ball_pose is None:
             return None
@@ -153,9 +169,11 @@ class SoccerCommandHandler(Handler):
     # kick action
     # ------------------------------------------------------------------ #
     def _goal_callback(self, goal_request) -> GoalResponse:
-        if self._warm_start_active or self._kick_active or self._post_kick_command_active:
-            self._node.get_logger().warning("A kick is already active; rejecting new kick goal.")
-            return GoalResponse.REJECT
+        with self._goal_lock:
+            stopped, generation = self._game_stop_state
+            if stopped or self._goal_generation is not None:
+                return GoalResponse.REJECT
+            self._goal_generation = generation
         return GoalResponse.ACCEPT
 
     def _cancel_callback(self, goal_handle) -> CancelResponse:
@@ -198,23 +216,41 @@ class SoccerCommandHandler(Handler):
         self._last_kick_dir_b = _wrap_to_pi(self._kick_dir_odom - yaw_now)
         return self._last_kick_dir_b
 
-    def _shutdown_requested(self):
-        if rclpy.ok():
-            return False
-        self._wait_for_controllable = False
-        self._warm_start_active = False
-        self._kick_active = False
-        self._post_kick_command_active = False
-        self._post_stabilization_stop_active = False
-        return True
+    def _interrupted(self, goal_handle, result: Kick.Result):
+        # The terminal method can publish the result before the execute callback returns.
+        if not rclpy.ok():
+            return True
+        if goal_handle.is_cancel_requested:
+            goal_handle.canceled(result)
+            return True
+        if self._game_stop_state != (False, self._goal_generation):
+            goal_handle.abort(result)
+            self._node.get_logger().info("Kick interrupted by the referee stop.")
+            return True
+        return False
 
     def _execute_kick(self, goal_handle):
+        try:
+            return self._run_kick(goal_handle)
+        finally:
+            self._wait_for_controllable = False
+            self._warm_start_active = False
+            self._kick_active = False
+            self._post_kick_command_active = False
+            self._post_stabilization_stop_active = False
+            with self._goal_lock:
+                self._goal_generation = None
+
+    def _run_kick(self, goal_handle):
         """Hold the kick active for the requested timeout, then clear it.
 
         Runs in the action server's reentrant callback group (i.e. its own
         thread under a MultiThreadedExecutor) so the 50 Hz control loop keeps
         running while the kick is held.
         """
+        aborted = Kick.Result(result=Kick.Result.ABORTED)
+        if self._interrupted(goal_handle, aborted):
+            return aborted
         goal = goal_handle.request
         timeout = float(goal.timeout) if goal.timeout > 0.0 else self._default_kick_timeout
 
@@ -231,47 +267,35 @@ class SoccerCommandHandler(Handler):
             self._kick_dir_odom = _wrap_to_pi(anchor_yaw + self._kick_dir_body)
         else:
             self._node.get_logger().warning("Could not anchor kick to odom; aborting")
-            goal_handle.abort()
-            result = Kick.Result()
-            result.result = Kick.Result.ABORTED
-            return result
+            goal_handle.abort(aborted)
+            return aborted
 
         self._last_kick_dir_b = self._kick_dir_body
         self._kick_abort_requested = False
 
         self._wait_for_controllable = True
-        while rclpy.ok() and self._wait_for_controllable:
-            if goal_handle.is_cancel_requested:
-                goal_handle.canceled()
-                result = Kick.Result()
-                result.result = Kick.Result.ABORTED
-                return result
+        while self._wait_for_controllable:
+            if self._interrupted(goal_handle, aborted):
+                return aborted
             if self._node._robot_state_handler.is_kickable():
                 self._wait_for_controllable = False
             else:
                 self._node.get_logger().warn("Waiting for robot to be controllable before starting kick...")
                 time.sleep(0.02)
 
-        if self._shutdown_requested():
-            return Kick.Result(result=Kick.Result.ABORTED)
-
         # Warm start: run the policy with a defined command so it can settle into a
         # in domain pose and the observation history fills
         if self._warm_start_duration > 0.0:
             self._warm_start_active = True
             warm_end = self._node.get_clock().now() + Duration(seconds=self._warm_start_duration)
-            while rclpy.ok() and self._node.get_clock().now() < warm_end:
-                if goal_handle.is_cancel_requested:
-                    self._warm_start_active = False
-                    goal_handle.canceled()
-                    result = Kick.Result()
-                    result.result = Kick.Result.ABORTED
-                    return result
+            while self._node.get_clock().now() < warm_end:
+                if self._interrupted(goal_handle, aborted):
+                    return aborted
                 time.sleep(0.02)
             self._warm_start_active = False
 
-        if self._shutdown_requested():
-            return Kick.Result(result=Kick.Result.ABORTED)
+        if self._interrupted(goal_handle, aborted):
+            return aborted
         self._kick_active = True
         self._node.get_logger().info(
             f"Kick started: dir={math.degrees(self._kick_dir_body):.1f} deg (body), "
@@ -280,35 +304,27 @@ class SoccerCommandHandler(Handler):
 
         end = self._node.get_clock().now() + Duration(seconds=timeout)
         feedback = Kick.Feedback()
-        result = Kick.Result()
-
-        while rclpy.ok() and self._node.get_clock().now() < end:
-            if goal_handle.is_cancel_requested:
-                self._kick_active = False
-                goal_handle.canceled()
-                self._node.get_logger().info("Kick canceled.")
-                result.result = Kick.Result.ABORTED
-                return result
+        while self._node.get_clock().now() < end:
+            if self._interrupted(goal_handle, aborted):
+                return aborted
             if self._kick_abort_requested:
                 self._kick_active = False
-                goal_handle.abort()
+                goal_handle.abort(aborted)
                 self._node.get_logger().warning("Kick aborted: ball unavailable.")
-                result.result = Kick.Result.ABORTED
-                return result
+                return aborted
             remaining = (end - self._node.get_clock().now()).nanoseconds / 1e9
             feedback.time_remaining = max(0.0, remaining)
             goal_handle.publish_feedback(feedback)
             time.sleep(0.05)
         self._kick_active = False
 
-        if self._shutdown_requested():
-            return Kick.Result(result=Kick.Result.ABORTED)
-
         # Post-kick command to stabilize the robot after the kick.
         if self._post_kick_command_duration > 0.0:
             self._post_kick_command_active = True
             post_kick_stand_end = self._node.get_clock().now() + Duration(seconds=self._post_kick_command_duration)
-            while rclpy.ok() and self._node.get_clock().now() < post_kick_stand_end:
+            while self._node.get_clock().now() < post_kick_stand_end:
+                if self._interrupted(goal_handle, aborted):
+                    return aborted
                 remaining = (post_kick_stand_end - self._node.get_clock().now()).nanoseconds / 1e9
                 self._node.get_logger().warn(f"Post-kick stand active remaining {remaining:.2f} s")
                 feedback.time_remaining = max(0.0, remaining)
@@ -316,14 +332,14 @@ class SoccerCommandHandler(Handler):
                 time.sleep(0.05)
         self._post_kick_command_active = False
 
-        if self._shutdown_requested():
-            return Kick.Result(result=Kick.Result.ABORTED)
         if self._post_stabilization_stop_duration > 0.0:
             self._post_stabilization_stop_active = True
             post_stabilization_stop_end = self._node.get_clock().now() + Duration(
                 seconds=self._post_stabilization_stop_duration
             )
-            while rclpy.ok() and self._node.get_clock().now() < post_stabilization_stop_end:
+            while self._node.get_clock().now() < post_stabilization_stop_end:
+                if self._interrupted(goal_handle, aborted):
+                    return aborted
                 remaining = (post_stabilization_stop_end - self._node.get_clock().now()).nanoseconds / 1e9
                 self._node.get_logger().warn(f"Post-stabilization stop active remaining {remaining:.2f} s")
                 feedback.time_remaining = max(0.0, remaining)
@@ -331,10 +347,10 @@ class SoccerCommandHandler(Handler):
                 time.sleep(0.05)
         self._post_stabilization_stop_active = False
 
-        if self._shutdown_requested():
-            return Kick.Result(result=Kick.Result.ABORTED)
-        goal_handle.succeed()
-        result.result = Kick.Result.SUCCESS
+        if self._interrupted(goal_handle, aborted):
+            return aborted
+        result = Kick.Result(result=Kick.Result.SUCCESS)
+        goal_handle.succeed(result)
         self._node.get_logger().info("Kick finished.")
         return result
 
@@ -342,6 +358,9 @@ class SoccerCommandHandler(Handler):
     # per-step command construction
     # ------------------------------------------------------------------ #
     def _build_soccer_cmd(self) -> np.ndarray:
+        if self.game_stopped:
+            # Keep the measured dynamics and action history, but remove the strike and drive targets.
+            return np.zeros(7, dtype=np.float32)
         if self._kick_active:
             vx, vy, wz = 0.0, 0.0, 0.0
             ball = self._get_ball_pos()
@@ -373,7 +392,7 @@ class SoccerCommandHandler(Handler):
     def is_kick_active(self) -> bool:
         """True while an rl_kick action goal is live (warm start, kick, or post-kick stand).
         Used to gate when the policy runs and publishes."""
-        return (
+        return self._game_stop_state == (False, self._goal_generation) and (
             self._warm_start_active
             or self._kick_active
             or self._post_kick_command_active

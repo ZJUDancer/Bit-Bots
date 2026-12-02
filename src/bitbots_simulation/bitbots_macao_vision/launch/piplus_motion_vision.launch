@@ -6,11 +6,15 @@
   <arg name="initial_beam" default="[]"/>
   <arg name="player_number" default="1"/>
   <arg name="startup_hold_timeout" default="10.0"/>
+  <arg name="startup_socket_timeout" default="30.0"/>
+  <arg name="socket_timeout" default="5.0"/>
   <arg name="walk_cmd_vel_timeout" default="0.5"/>
   <arg name="publish_robot_description" default="true" description="Disable if another launch already owns robot_state_publisher"/>
   <arg name="publish_sparse_line_cloud" default="false"/>
+  <arg name="enable_rgbd" default="false" description="Enable the PiPlus left-eye RGB-D image stream"/>
   <arg name="publish_clock" default="true" description="Enable for the sole simulation clock owner in this ROS domain"/>
   <arg name="kick" default="false"/>
+  <arg name="balance_on_game_stop" default="false"/>
 
   <include file="$(find-pkg-share bitbots_mujoco_sim)/launch/rcssservermj_policy.launch.py">
     <arg name="host" value="$(var host)"/>
@@ -19,19 +23,22 @@
     <arg name="initial_beam" value="$(var initial_beam)"/>
     <arg name="player_number" value="$(var player_number)"/>
     <arg name="startup_hold_timeout" value="$(var startup_hold_timeout)"/>
+    <arg name="startup_socket_timeout" value="$(var startup_socket_timeout)"/>
+    <arg name="socket_timeout" value="$(var socket_timeout)"/>
     <arg name="walk_cmd_vel_timeout" value="$(var walk_cmd_vel_timeout)"/>
-    <arg name="enable_symbolic_vision" value="true"/>
+    <arg name="enable_symbolic_vision" value="$(not $(var enable_rgbd))"/>
+    <arg name="enable_rgbd" value="$(var enable_rgbd)"/>
     <arg name="publish_clock" value="$(var publish_clock)"/>
     <arg name="kick" value="$(var kick)"/>
+    <arg name="balance_on_game_stop" value="$(var balance_on_game_stop)"/>
   </include>
 
   <node if="$(var publish_robot_description)" pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
     <param name="use_sim_time" value="true"/>
     <param name="robot_description" type="str" value="$(command '$(find-exec xacro) $(find-pkg-share piplus_description)/urdf/pi_plus_22dof.urdf.xacro dancer_camera:=true')"/>
   </node>
-  <node pkg="bitbots_macao_vision" exec="vision_adapter" output="screen">
+  <node unless="$(var enable_rgbd)" pkg="bitbots_macao_vision" exec="vision_adapter" output="screen">
     <param name="use_sim_time" value="true"/>
-    <param name="frame_id" value="dancer_camera_optical_frame"/>
     <param name="own_team" value="$(var team)" type="str"/>
     <param name="publish_sparse_line_cloud" value="$(var publish_sparse_line_cloud)"/>
   </node>

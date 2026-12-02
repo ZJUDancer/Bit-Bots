@@ -41,7 +41,8 @@ class KickBallNode(RLNode):
         self._gravity_handler = GravityHandler(self)
         self._joint_handler = JointHandler(self)
         self._robot_state_handler = RobotStateHandler(self)
-        self._soccer_command_handler = SoccerCommandHandler(self)
+        balance_on_game_stop = self.declare_parameter("balance_on_game_stop", False).value
+        self._soccer_command_handler = SoccerCommandHandler(self, balance_on_game_stop=balance_on_game_stop)
 
         self._ang_vel_hist = HistoryBuffer(history_length)
         self._gravity_hist = HistoryBuffer(history_length)
@@ -84,6 +85,9 @@ class KickBallNode(RLNode):
         self._joint_command_pub.publish(joint_command)
 
     def allowed_states(self):
+        if self._soccer_command_handler.game_stopped:
+            # Keep the active policy's observations while HCM grants it time to plant the foot.
+            return self._policy_active and self._robot_state_handler.is_kicking()
         return self._robot_state_handler.is_kickable() and self._soccer_command_handler.is_kick_active()
 
     def initialize_observation(self):

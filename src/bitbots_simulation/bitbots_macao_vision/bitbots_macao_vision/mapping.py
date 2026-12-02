@@ -2,9 +2,9 @@
 
 import math
 
-from .protocol import child, numbers, parse, values
+from bitbots_mujoco_sim.rcssservermj_piplus import PIPLUS_LEFT_EYE_FRAME
 
-FRAME = "rcss_camera_optical"
+from .protocol import child, numbers, parse, values
 
 
 def point_from_polar(items):
@@ -24,7 +24,7 @@ def convert(text):
     result = {
         "sim_time": None,
         "has_see": False,
-        "frame_id": FRAME,
+        "frame_id": PIPLUS_LEFT_EYE_FRAME,
         "balls": [],
         "intersections": [],
         "goalpost_points": [],

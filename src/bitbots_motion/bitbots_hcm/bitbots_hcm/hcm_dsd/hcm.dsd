@@ -34,7 +34,9 @@ $StartHCM
                                             ANIMATION_RUNNING --> @StopWalking, @RobotStateAnimationRunning, @Wait
                                             ANIMATION_SERVER_TIMEOUT --> @CancelAnimation
                                             FREE --> $GameControllerStop
-                                                STOPPED --> @RobotStatePenalty, @CancelGoals, @StopWalking, @HoldPosition
+                                                STOPPED --> $BalanceOnGameStop
+                                                    BALANCE --> @CancelGoals, @WaitForKickStabilization + time:0.55, @RobotStateWalking, @Wait
+                                                    HOLD --> @RobotStatePenalty, @CancelGoals, @StopWalking, @HoldPosition
                                                 FREE --> $RecentWalkingGoals
                                                     STAY_WALKING --> @RobotStateWalking, @Wait
                                                     NOT_WALKING --> $RecentKickGoals

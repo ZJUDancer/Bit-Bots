@@ -264,7 +264,7 @@ class WorldModelCapsule(AbstractBlackboardCapsule):
                 self.map_frame, self.base_footprint_frame, Time(clock_type=ClockType.ROS_TIME)
             )
         except (tf2.LookupException, tf2.ConnectivityException, tf2.ExtrapolationException) as e:
-            self._node.get_logger().warn(str(e))
+            self._node.get_logger().warning(str(e), throttle_duration_sec=2.0)
             raise WorldModelPositionTFError("Could not get current position transform") from e
 
     ################
@@ -277,26 +277,21 @@ class WorldModelCapsule(AbstractBlackboardCapsule):
         """
         self.closest_robot_upfield_dist = 10000.0
         self.closest_robot_downfield_dist = 10000.0
-        # Iterate over all robots
+        if not msg.robots:
+            return
+        try:
+            x, y, _ = self.get_current_position()
+        except WorldModelPositionTFError:
+            return  # The next robot observation can be used once localization catches up.
+
         robot: Robot
         for robot in msg.robots:
-            dist_to_robot = float(
-                np.linalg.norm(
-                    np.array(
-                        [
-                            self.get_current_position()[0],
-                            self.get_current_position()[1],
-                        ]
-                    )
-                    - np.array([robot.bb.center.position.x, robot.bb.center.position.y])
-                )
-            )
-            if robot.bb.center.position.x > self.get_current_position()[0]:
-                if dist_to_robot < self.closest_robot_upfield_dist:
-                    self.closest_robot_upfield_dist = dist_to_robot
+            position = robot.bb.center.position
+            distance = math.hypot(position.x - x, position.y - y)
+            if position.x > x:
+                self.closest_robot_upfield_dist = min(self.closest_robot_upfield_dist, distance)
             else:
-                if dist_to_robot < self.closest_robot_downfield_dist:
-                    self.closest_robot_downfield_dist = dist_to_robot
+                self.closest_robot_downfield_dist = min(self.closest_robot_downfield_dist, distance)
 
     def is_other_robot_close(self, threshold_upfield: float, threshold_downfield: float) -> bool:
         """Returns wether the closest robot is near then the thresholds"""

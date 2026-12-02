@@ -33,6 +33,8 @@ class HCM_CPP : public rclcpp::Node {
     this->get_parameter("use_sim_time", use_sim_time);
     this->get_parameter("simulation_active", simulation_active);
     this->get_parameter("visualization_active", visualization_active);
+    bool balance_on_game_stop = false;
+    this->get_parameter("balance_on_game_stop", balance_on_game_stop);
 
     // Create publishers
     pub_controller_command_ = this->create_publisher<bitbots_msgs::msg::JointCommand>("joint_command", 1);
@@ -61,7 +63,8 @@ class HCM_CPP : public rclcpp::Node {
     // Create the C++ interfaces before initializing the Python HCM. A signal during
     // Python startup can shut down the C++ ROS context while this constructor runs.
     auto hcm_module = py::module::import("bitbots_hcm.humanoid_control_module");
-    hcm_py_ = hcm_module.attr("HardwareControlManager")(use_sim_time, simulation_active, visualization_active);
+    hcm_py_ = hcm_module.attr("HardwareControlManager")(use_sim_time, simulation_active, visualization_active,
+                                                       balance_on_game_stop);
   }
 
   void shutdown_python() { hcm_py_.attr("shutdown")(); }

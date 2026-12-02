@@ -17,8 +17,12 @@ identity:
   rival_goalie_color: null
 # An existing parameter_blackboard/config/fields directory matching the server.
 fieldname: null
+# Optional RGB-D ball projection override in metres. Omit for the HSL Middle ball.
+# rgbd_ball_diameter: 0.18
 role: null
 position_number: null
+# Jersey used by the simulator referee and the original Bit-Bots formation.
+# goalkeeper: 1
 # Optional known placement in the team-relative field frame, yaw in radians.
 # Used for an Initial-only beam and the localization start prior, never live truth.
 # Leave empty when the organizer does not allow configuring an Initial placement.

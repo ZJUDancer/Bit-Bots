@@ -35,5 +35,8 @@ class RobotStateHandler(Handler):
     def is_kickable(self):
         return self._robot_state in KICKABLE_STATES
 
+    def is_kicking(self):
+        return self._robot_state == RobotControlState.KICKING
+
     def is_getup(self):
         return self._robot_state in GETUP_STATES

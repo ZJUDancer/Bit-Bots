@@ -283,6 +283,7 @@ class PositioningCapsule(AbstractBlackboardCapsule):
             setattr(self._params, param.name, param.type(self.formation_config[param.name]))
 
         self._inner = InnerPositioningCapsule()
+        self.goalkeeper_id = int(self._node.get_parameter("formation_goalkeeper").value)
 
     # Cached capsule functions can not have parameters or side effects,
     # so we have two separate functions for normal and set play formation assignment,
@@ -316,7 +317,9 @@ class PositioningCapsule(AbstractBlackboardCapsule):
         # `_match_assignment` identifies robots by their index into `old_poses`, not by
         # jersey/robot id, so translate every passive robot id we know about into its index
         passive_indices = [ordered_jerseys.index(rid) for rid in passive_robot_ids if rid in ordered_jerseys]
-        pairs = self._inner._match_assignment(ordered_jerseys, old_poses, new_items, ball, passive_indices)
+        pairs = self._inner._match_assignment(
+            ordered_jerseys, old_poses, new_items, ball, passive_indices, goalkeeper_id=self.goalkeeper_id
+        )
         return {ordered_jerseys[old_idx]: {"role": role, "goal_pose": new_pose} for old_idx, new_pose, role in pairs}
 
 
@@ -524,6 +527,8 @@ class InnerPositioningCapsule:
         passive_indices: list[int],
         angle_w: float = 0.3,
         striker_deadband: float = 0.2,
+        *,
+        goalkeeper_id: int = 0,
     ) -> list[tuple[int, NDArray[np.float64], str]]:
         """Assign physical robots (at `old_poses`) to the new target poses.
         The striker target goes to the robot with the lowest player number among all
@@ -546,21 +551,31 @@ class InnerPositioningCapsule:
         old_poses = [np.asarray(p) for p in old_poses]
         ball = np.asarray(ball)
         n = len(old_poses)
+        pairs = []
+        rem_i = list(range(n))
+        rem_j = list(range(len(new_items)))
+        if goalkeeper_id in player_ids and (g_j := next(
+            (j for j, (role, _) in enumerate(new_items) if role == Role.GOALIE), None
+        )) is not None:
+            g_i = player_ids.index(goalkeeper_id)
+            pairs.append((g_i, new_items[g_j][1], new_items[g_j][0]))
+            rem_i.remove(g_i)
+            rem_j.remove(g_j)
         # striker target -> chosen from the robots nearest the ball
         s_j = next(j for j, (r, _) in enumerate(new_items) if r == Role.STRIKER)
         # distance of every robot to the ball
         ball_dists = [float(np.linalg.norm(old_poses[i][:2] - ball)) for i in range(n)]
         # exclude passive robots from the striker choice, unless every robot is passive
-        eligible = [i for i in range(n) if i not in passive_indices] or list(range(n))
+        eligible = [i for i in rem_i if i not in passive_indices] or rem_i
         # treat every eligible robot within the deadband of the closest one as equally
         # close to the ball, then take the lowest player number as a deterministic
         # tie-break so both robots agree on who becomes striker
         closest_dist = min(ball_dists[i] for i in eligible)
         group = [i for i in eligible if ball_dists[i] <= closest_dist + striker_deadband]
         s_i = min(group, key=lambda i: player_ids[i])
-        pairs = [(s_i, new_items[s_j][1], new_items[s_j][0])]
-        rem_i = [i for i in range(n) if i != s_i]
-        rem_j = [j for j in range(len(new_items)) if j != s_j]
+        pairs.append((s_i, new_items[s_j][1], new_items[s_j][0]))
+        rem_i.remove(s_i)
+        rem_j.remove(s_j)
         if rem_i:
             cost = np.empty((len(rem_i), len(rem_j)))
             for a, i in enumerate(rem_i):
@@ -568,7 +583,7 @@ class InnerPositioningCapsule:
                     op, npose = old_poses[i], new_items[j][1]
                     cost[a, b] = np.linalg.norm(op[:2] - npose[:2]) + angle_w * self._angle_diff(op[2], npose[2])
             ri, ci = linear_sum_assignment(cost)
-            for a, b in zip(ri, ci):
+            for a, b in zip(ri, ci, strict=True):
                 i, j = rem_i[a], rem_j[b]
                 pairs.append((i, new_items[j][1], new_items[j][0]))
         return pairs

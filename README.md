@@ -7,7 +7,47 @@
 This git repository contains all RoboCup-related code and documentation from the Hamburg Bit-Bots team.
 All code is written as individual ROS 2 packages.
 
-ZJUDancer 澳门赛当前分支、框架、启动与待办请先看 [接手说明](MACAO_HANDOFF.md)。
+## 澳门赛仿真快速开始
+
+这套适配让两个 Bit-Bots 队伍用原生 22 关节 PiPlus 在 ZJUDancer 的 HSL Middle 场地比赛。
+支持 Ubuntu Linux 或带 WSLg 的 WSL 2。从 Ubuntu 终端执行下面的命令。
+先安装 [Pixi](https://pixi.sh/latest/installation/)，并确认你有权限克隆两个仓库。
+WSL 下请把源码放在 Ubuntu 的家目录，例如 `~/src`。
+
+首次安装需要构建客户端和创建服务端虚拟环境。下列命令使用 PiPlus 配套分支及仓库锁定的 ROS 2 Jazzy 环境。
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git git-lfs build-essential libglfw3 libgl1 libgl1-mesa-dri libegl1
+git lfs install
+mkdir -p ~/src
+cd ~/src
+git clone --branch feat/macao-match-integration https://github.com/ZJUDancer/dancer-rcssservermj.git
+git clone --branch feat/macao-match-integration https://github.com/ZJUDancer/Bit-Bots.git
+cd Bit-Bots
+pixi install -e default --locked
+pixi run -e default python -m venv ../dancer-rcssservermj/.venv
+../dancer-rcssservermj/.venv/bin/python -m pip install -e '../dancer-rcssservermj[ogl]'
+pixi run -e default build --packages-up-to bitbots_macao_match --parallel-workers 2
+```
+
+构建完成后，在 `Bit-Bots` 根目录用一条命令启动。六台机器人加入后自动初始摆位，然后依次进入 READY、SET 和 PLAYING。
+
+```bash
+pixi run -e default macao
+```
+
+- **5v5** `pixi run -e default macao --players 5`
+- **RGB-D** `pixi run -e default macao --vision-mode rgbd`。需要可用的 OpenGL/EGL 后端。
+- **无窗口运行** `pixi run -e default macao --no-render`
+- **自定义服务端位置** `pixi run -e default macao --server /path/to/rcssservermj`
+
+关掉 MuJoCo 窗口，或在启动比赛的终端按 Ctrl+C，可以退出整场比赛。
+启动失败时先看终端打印的日志目录，里面有 `server.log`、`clients.log` 和每台机器人的各自日志。
+默认入口使用符号视觉和本机 Cyclone DDS。
+
+验证记录和当前限制见 [澳门赛适配说明](src/bitbots_simulation/bitbots_macao_match/README.md)。
+上一个整合快照的开发记录见 [交接文档](MACAO_HANDOFF_CURRENT.md)。
 
 <p align="center">
   <img width="30%" src="logo.png" alt="Bit-Bots Logo" />

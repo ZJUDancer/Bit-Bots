@@ -8,6 +8,7 @@ Just waits for something (i.e. that preconditions will be fullfilled)
 """
 
 from bitbots_hcm.hcm_dsd.actions import AbstractHCMActionElement
+from bitbots_msgs.msg import RobotControlState
 
 
 class Wait(AbstractHCMActionElement):
@@ -35,3 +36,13 @@ class Wait(AbstractHCMActionElement):
         # Pop if the time has elapsed
         if self.blackboard.node.get_clock().now().nanoseconds / 1e9 > self.start_time + self.duration:
             self.pop()
+
+
+class WaitForKickStabilization(Wait):
+    """Let the kick policy lower the free foot before handing over to walking."""
+
+    def perform(self, reevaluate=False):
+        if self.blackboard.current_state != RobotControlState.KICKING:
+            self.pop()
+            return
+        super().perform(reevaluate)

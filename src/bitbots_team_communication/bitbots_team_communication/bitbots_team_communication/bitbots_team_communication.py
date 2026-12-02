@@ -13,11 +13,14 @@ from bitbots_utils.utils import get_parameter_dict, get_parameters_from_other_no
 from builtin_interfaces.msg import Time as TimeMsg
 from game_controller_hsl_interfaces.msg import GameState
 from geometry_msgs.msg import PoseWithCovarianceStamped, Quaternion, Twist, TwistWithCovarianceStamped
+from google.protobuf.message import DecodeError
 from numpy import double
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.experimental.events_executor import EventsExecutor
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from soccer_vision_3d_msgs.msg import Robot, RobotArray
@@ -67,8 +70,7 @@ class TeamCommunication:
 
         self.tf_buffer = Buffer(node=self.node)
 
-        self.run_spin_in_thread()
-        self.try_to_establish_connection()
+        self.socket_communication.establish_connection()
 
         self.actual_rate = self.rate * self.increase_rate_during_kick_factor
         self.counter = 0
@@ -80,19 +82,24 @@ class TeamCommunication:
         # Instead we manually implement a timer
         if self.node.get_parameter("use_sim_time").value:
             self.node.create_subscription(
-                Clock, "/clock", self.clock_cb, callback_group=MutuallyExclusiveCallbackGroup(), qos_profile=1
+                Clock, "/clock", self.clock_cb, callback_group=MutuallyExclusiveCallbackGroup(),
+                qos_profile=QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
             )
             self.next_send_time = self.node.get_clock().now() + Duration(seconds=1 / self.actual_rate)
+            self.last_clock = self.node.get_clock().now()
         else:
             self.node.create_timer(
                 1 / self.actual_rate, self.high_rate_cb, callback_group=MutuallyExclusiveCallbackGroup()
             )
-        self.receive_forever()
 
     def clock_cb(self, msg):
-        if Time.from_msg(msg.clock) >= self.next_send_time:
+        now = Time.from_msg(msg.clock)
+        if now < self.last_clock:
+            self.next_send_time = now + Duration(seconds=1 / self.actual_rate)
+        self.last_clock = now
+        if now >= self.next_send_time:
             self.high_rate_cb()
-            self.next_send_time = Time.from_msg(msg.clock) + Duration(seconds=1 / self.actual_rate)
+            self.next_send_time = now + Duration(seconds=1 / self.actual_rate)
 
     def high_rate_cb(self):
         # Gets called at actual_rate
@@ -108,18 +115,22 @@ class TeamCommunication:
                 self.send_message()
             self.last_action = self.strategy.action
 
-    def spin(self):
+    def run(self):
         executor = EventsExecutor()
         executor.add_node(self.node)
+        stopping = threading.Event()
+        receiver = threading.Thread(target=self.receive_forever, args=(stopping,), name="team_udp_receive")
+        receiver.start()
         try:
             executor.spin()
-        except KeyboardInterrupt:
+        except (ExternalShutdownException, KeyboardInterrupt):
             pass
-
-    def run_spin_in_thread(self):
-        # Necessary in ROS2, else we are forever stuck receiving messages
-        thread = threading.Thread(target=self.spin, daemon=True)
-        thread.start()
+        finally:
+            stopping.set()
+            receiver.join()
+            executor.shutdown()
+            self.socket_communication.close_connection()
+            self.node.destroy_node()
 
     def set_state_defaults(self):
         self.gamestate: Optional[GameState] = None
@@ -135,12 +146,6 @@ class TeamCommunication:
         self.time_to_ball_time: Optional[TimeMsg] = None
         self.seen_robots: Optional[RobotArray] = None
         self.move_base_goal: Optional[PoseStamped] = None
-
-    def try_to_establish_connection(self):
-        # we will try multiple times till we manage to get a connection
-        while rclpy.ok() and not self.socket_communication.is_setup():
-            self.socket_communication.establish_connection()
-            self.node.get_clock().sleep_for(Duration(seconds=1))
 
     def create_publishers(self):
         self.team_data_publisher = self.node.create_publisher(TeamData, self.topics["team_data_topic"], qos_profile=1)
@@ -240,7 +245,7 @@ class TeamCommunication:
                 robot_relative.bb.center = robot_on_map.pose
                 return robot_relative
             except TransformException as err:
-                self.logger.error(f"Could not transform robot to map frame: {err}")
+                self.logger.warning(f"Could not transform robot to map frame: {err}", throttle_duration_sec=2.0)
                 return None
 
         robots_on_map: list[Robot] = list(filter(None, map(transform_to_map, msg.robots)))
@@ -250,10 +255,11 @@ class TeamCommunication:
     def ball_cb(self, msg: PoseWithCovarianceStamped):
         ball_point = PointStamped(header=msg.header, point=msg.pose.pose.position)
         try:
-            self.ball = self.transform_to_map_frame(ball_point)
+            ball_in_map = self.transform_to_map_frame(ball_point)
             self.ball_covariance = msg.pose.covariance
+            self.ball = ball_in_map
         except TransformException as err:
-            self.logger.error(f"Could not transform ball to map frame: {err}")
+            self.logger.warning(f"Could not transform ball to map frame: {err}", throttle_duration_sec=2.0)
 
     def ball_velocity_cb(self, msg: TwistWithCovarianceStamped):
         self.ball_velocity = (
@@ -265,15 +271,18 @@ class TeamCommunication:
     def transform_to_map_frame(self, field, timeout_in_s=0.3):
         return self.tf_buffer.transform(field, self.map_frame, timeout=Duration(seconds=timeout_in_s))
 
-    def receive_forever(self):
-        while rclpy.ok():
+    def receive_forever(self, stopping: threading.Event):
+        while not stopping.is_set() and rclpy.ok():
             try:
                 message = self.socket_communication.receive_message()
             except (struct.error, socket.timeout):
                 continue
 
-            if message:
-                self.handle_message(message)
+            if message and not stopping.is_set() and rclpy.ok():
+                try:
+                    self.handle_message(message)
+                except (DecodeError, KeyError, ValueError) as exc:
+                    self.logger.warning(f"Dropped invalid team communication packet: {exc}", throttle_duration_sec=2.0)
 
     def handle_message(self, string_message: bytes):
         message = Proto.Message()
@@ -298,7 +307,7 @@ class TeamCommunication:
         msg = self.create_empty_message(now)
 
         def is_still_valid(time: Optional[TimeMsg]) -> bool:
-            return (time is not None) and (now - Time.from_msg(time) < Duration(seconds=self.lifetime))
+            return time is not None and 0 <= (now - Time.from_msg(time)).nanoseconds < self.lifetime * 1e9
 
         message = self.protocol_converter.convert_to_message(self, msg, is_still_valid)
         proto_msg = message.SerializeToString()
@@ -351,7 +360,12 @@ class TeamCommunication:
 
 def main():
     rclpy.init(args=None)
-    TeamCommunication()
+    try:
+        TeamCommunication().run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

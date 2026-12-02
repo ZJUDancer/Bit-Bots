@@ -7,6 +7,9 @@
   <arg name="player_number" default="1" description="Player number within the simulation team"/>
   <arg name="publish_clock" default="true" description="Publish server time to /clock in this ROS domain"/>
   <arg name="enable_symbolic_vision" default="false" description="Forward complete perceptions to the visual adapter"/>
+  <arg name="enable_rgbd" default="false" description="Subscribe to RGB and registered depth from the PiPlus left eye"/>
+  <arg name="startup_socket_timeout" default="30.0" description="Seconds to wait for the first complete server feedback"/>
+  <arg name="socket_timeout" default="5.0" description="Seconds to wait between server packets"/>
   <arg name="startup_hold_timeout" default="0.0" description="Seconds to hold the first measured pose while waiting for joint_command; zero disables the hold"/>
 
   <node pkg="bitbots_mujoco_sim" exec="rcssservermj_motion" name="rcssservermj_motion" output="screen">
@@ -17,6 +20,9 @@
     <param name="player_number" value="$(var player_number)"/>
     <param name="publish_clock" value="$(var publish_clock)"/>
     <param name="enable_symbolic_vision" value="$(var enable_symbolic_vision)" type="bool"/>
+    <param name="enable_rgbd" value="$(var enable_rgbd)" type="bool"/>
+    <param name="startup_socket_timeout" value="$(var startup_socket_timeout)" type="float"/>
+    <param name="socket_timeout" value="$(var socket_timeout)" type="float"/>
     <param name="startup_hold_timeout" value="$(var startup_hold_timeout)" type="float"/>
   </node>
 </launch>

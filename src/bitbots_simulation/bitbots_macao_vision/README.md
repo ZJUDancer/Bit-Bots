@@ -50,7 +50,7 @@
 | `rcss/vision_status` | `std_msgs/String` | 接收计数、最近输入年龄、错误和 TF 待对接状态 |
 
 服务器极坐标先还原成相机前/左/上坐标，再转成 ROS 光学坐标：右/下/前。
-输出单位为米，时间使用服务器仿真时间，默认 frame 为 `rcss_camera_optical`。
+输出单位为米，时间使用服务器仿真时间，默认坐标系为 PiPlus 左眼的 `dancer_camera_optical_frame`。
 **这不是机身或场地坐标。** 接入滤波与定位前，需要来自正确机器人模型的 TF；
 不要为消除 TF 报错把 frame 直接改成 `base_footprint`。
 
@@ -77,7 +77,7 @@ pixi run -e default ros2 run bitbots_macao_vision vision_adapter --ros-args -p u
 
 ```bash
 pixi run -e default ros2 run bitbots_macao_vision vision_adapter --ros-args \
-  -r __ns:=/robot1 -p input_topic:=rcss/perception_raw -p frame_id:=robot1/rcss_camera_optical
+  -r __ns:=/robot1 -p input_topic:=rcss/perception_raw -p frame_id:=robot1/dancer_camera_optical_frame
 ```
 
 此节点会等待统一客户端；单独打开后没有检测是正常等待，不会自动启动服务器或机器人。

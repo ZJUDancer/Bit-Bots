@@ -39,6 +39,8 @@ def test_convert_empty_state(state):
     assert result.current_pose.player_id == state.player_id
     assert result.current_pose.team == state.team_id
     assert result.time_to_ball == pytest.approx(9999.0)
+    assert result.current_pose.covariance.x.x == 100
+    assert result.ball.covariance.x.x == 100
 
 
 def test_convert_gamestate(state_with_gamestate):

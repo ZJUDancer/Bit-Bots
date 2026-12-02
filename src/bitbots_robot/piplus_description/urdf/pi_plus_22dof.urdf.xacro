@@ -910,7 +910,7 @@
   </joint>
   <link name="l_sole_back_right"></link>
   <xacro:if value="$(arg dancer_camera)">
-    <!-- Match the optical pose of the native MuJoCo head camera. -->
+    <!-- Simulation optical origin at the PiPlus left eye, matching the MuJoCo camera and See site. -->
     <link name="dancer_camera_optical_frame"/>
     <joint name="dancer_camera_optical_joint" type="fixed">
       <origin xyz="0.03 0.024 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>

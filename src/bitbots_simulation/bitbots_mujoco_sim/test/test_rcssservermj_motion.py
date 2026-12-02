@@ -8,11 +8,15 @@ from unittest.mock import Mock
 import pytest
 from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, MotorCommands, joint_feedback
 from bitbots_mujoco_sim.rcssservermj_protocol import (
+    MAX_RGBD_FRAME_BYTES,
     ProtocolError,
     ServerRejectedError,
     init_message,
     parse_motion_perception,
+    parse_rgbd,
     receive_packet,
+    receive_payload,
+    rgbd_announcements,
     send_packet,
 )
 
@@ -92,6 +96,50 @@ def test_tcp_packets_handle_fragmented_reads_and_eof():
         receive_packet(connection)
 
 
+def test_rgbd_frame_with_native_camera_resolution_and_capture_time():
+    width, height = 672, 376
+    name = b"rgbd"
+    rgb = bytes(3 * width * height)
+    depth = bytes(2 * width * height)
+    header = struct.Struct("<4sBBHdIHH5fIII")
+    payload = header.pack(
+        b"RGBD", 1, 3, header.size + len(name), 1.25, 42, width, height,
+        362.0, 362.0, 336.0, 188.0, 0.001, len(rgb), len(depth), len(name),
+    ) + name + rgb + depth
+    text = TORSO + "(RGBD (n rgbd) (f 42))"
+    connection = Mock(spec=socket.socket)
+    connection.recv.side_effect = [
+        struct.pack("!I", len(text)), text.encode("ascii"),
+        struct.pack("!I", len(payload)), payload[:100], payload[100:],
+        struct.pack("!I", 5), b"(syn)",
+    ]
+    announcements = rgbd_announcements(receive_packet(connection))
+    image = parse_rgbd(receive_payload(connection, MAX_RGBD_FRAME_BYTES))
+    assert announcements == {(image.name, image.frame_id)} == {("rgbd", 42)}
+    assert (image.width, image.height) == (width, height)
+    assert image.time_ns == 1_250_000_000
+    assert image.intrinsics == (362.0, 362.0, 336.0, 188.0)
+    assert image.depth_scale == pytest.approx(0.001)
+    assert image.rgb == rgb and image.depth == depth
+    assert receive_packet(connection) == "(syn)"
+    with pytest.raises(ProtocolError, match="payload length"):
+        parse_rgbd(payload[:-1])
+
+
+def test_quoted_atoms_in_other_perceptions_do_not_break_motion_or_rgbd():
+    packet = TORSO + POSITIONS + '(note (text "camera (calibrating"))(RGBD (n rgbd) (f 42))'
+    assert parse_motion_perception(packet).time_ns == 1_240_000_000
+    assert rgbd_announcements(packet) == {("rgbd", 42)}
+
+
+@pytest.mark.parametrize("frame_id", ["-1", "4294967296", "nan"])
+def test_malformed_rgbd_announcement_does_not_change_the_motion_parser(frame_id):
+    packet = TORSO + POSITIONS + f"(RGBD (n rgbd) (f {frame_id}))"
+    assert parse_motion_perception(packet).time_ns == 1_240_000_000
+    with pytest.raises(ProtocolError, match="RGB-D frame ID"):
+        rgbd_announcements(packet)
+
+
 def test_init_rejects_non_atoms_and_out_of_range_player():
     assert init_message("Bit-Bots", 1) == "(init PiPlus Bit-Bots 1)"
     with pytest.raises(ValueError, match="team"):
@@ -158,6 +206,9 @@ def test_configured_beam_requires_initial_and_preserves_wire_units():
     from bitbots_mujoco_sim.rcssservermj_protocol import ProtocolError, initial_beam_message
 
     assert initial_beam_message("(GS (s initial))", [-2.0, 1.0, -90.0]) == "(beam -2 1 -90)"
+    packet_with_sides = "(GS (s initial)(TI (n Ours)(side left))(TI (n Rival)(side right)))"
+    assert initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Ours") == "(beam -2 1 -90)"
+    assert initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Rival") == "(beam -2 -1 -90)"
     for packet in ("(GS (s playing))", "(GS (s ready))", "(time (now 1))"):
         with pytest.raises(ProtocolError):
             initial_beam_message(packet, [-2.0, 1.0, -90.0])

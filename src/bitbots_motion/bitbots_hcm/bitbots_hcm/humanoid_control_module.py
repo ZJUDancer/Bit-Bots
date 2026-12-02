@@ -30,7 +30,7 @@ from bitbots_msgs.srv import ManualPenalize, SetTeachingMode
 
 
 class HardwareControlManager:
-    def __init__(self, use_sim_time, simulation_active, visualization_active):
+    def __init__(self, use_sim_time, simulation_active, visualization_active, balance_on_game_stop=False):
         # The C++ host owns process signals and shuts down this context explicitly.
         rclpy.init(args=None, signal_handler_options=SignalHandlerOptions.NO)
         node_name = "hcm_py"
@@ -66,7 +66,7 @@ class HardwareControlManager:
         self.node.get_logger().debug("Starting hcm")
 
         # Create Dynamic Stack Decider Blackboard
-        self.blackboard = HcmBlackboard(self.node)
+        self.blackboard = HcmBlackboard(self.node, balance_on_game_stop=balance_on_game_stop)
         # Create Dynamic Stack Decider
         self.dsd = DSD(self.blackboard, "debug/dsd/hcm", node=self.node)
         # Register actions and decisions
