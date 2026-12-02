@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 from bitbots_blackboard.capsules.game_status_capsule import GameStatusCapsule
 from bitbots_localization.srv import ResetFilter, SetPaused
@@ -18,6 +20,18 @@ class LocalizationBlackboard:
         self.node = node
 
         self.initialized = False
+        self.initial_pose = node.get_parameter("initial_pose").value if node.has_parameter("initial_pose") else []
+        self.penalty_return_pose = (
+            node.get_parameter("penalty_return_pose").value if node.has_parameter("penalty_return_pose") else []
+        )
+        if self.initial_pose and (
+            len(self.initial_pose) != 3 or not all(math.isfinite(value) for value in self.initial_pose)
+        ):
+            raise ValueError("initial_pose must be empty or contain a configured x, y and yaw in radians")
+        if self.penalty_return_pose and (
+            len(self.penalty_return_pose) != 3 or not all(math.isfinite(value) for value in self.penalty_return_pose)
+        ):
+            raise ValueError("penalty_return_pose must be empty or contain a configured x, y and yaw in radians")
 
         # Get the length of the field
         self.field_length = get_parameters_from_other_node(self.node, "parameter_blackboard", ["field.size.x"])[

@@ -1,0 +1,6 @@
+# Every robot has its own ROS graph, TF tree, parameters and simulation clock.
+robots:
+  - domain: 71
+    match_config: macao_demo_ours.yaml
+  - domain: 72
+    match_config: macao_demo_rival.yaml

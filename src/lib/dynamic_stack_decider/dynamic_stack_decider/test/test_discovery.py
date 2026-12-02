@@ -53,6 +53,22 @@ def test_discover_skips_unimportable_module():
     assert "FixtureActionA" in elements
 
 
+def test_discovery_keeps_qualified_package_identity(tmp_path, monkeypatch):
+    package = tmp_path / "discovery_identity_fixture"
+    actions = package / "actions"
+    actions.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (actions / "__init__.py").write_text("")
+    (actions / "hold.py").write_text(
+        "from dynamic_stack_decider.abstract_action_element import AbstractActionElement\n"
+        "class IdentityAction(AbstractActionElement):\n"
+        "    def perform(self, reevaluate=False): pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    elements = discover_elements(str(actions))
+    assert elements["IdentityAction"].__module__ == "discovery_identity_fixture.actions.hold"
+
+
 def test_register_actions_filters_to_actions():
     dsd = DSD(blackboard=object())
     dsd.register_actions(FIXTURES)

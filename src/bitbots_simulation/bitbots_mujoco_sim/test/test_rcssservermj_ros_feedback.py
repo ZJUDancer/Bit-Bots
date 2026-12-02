@@ -11,6 +11,37 @@ from bitbots_mujoco_sim.rcssservermj_protocol import parse_motion_perception
 HAS_ROS = importlib.util.find_spec("rclpy") is not None
 
 
+@pytest.mark.skipif(not HAS_ROS, reason="Requires the Linux ROS motion module")
+def test_shutdown_unblocks_a_partially_received_tcp_packet():
+    import socket
+    from threading import Lock, Thread
+
+    from bitbots_mujoco_sim.rcssservermj_node import RcssServerMotion
+    from bitbots_mujoco_sim.rcssservermj_protocol import receive_packet
+
+    first, second = socket.socketpair()
+    outcome = []
+
+    def receive():
+        try:
+            receive_packet(first)
+        except (ConnectionError, OSError):
+            outcome.append("unblocked")
+
+    try:
+        second.sendall(b"\x00\x00")  # Incomplete length prefix, then a silent peer.
+        worker = Thread(target=receive, daemon=True)
+        worker.start()
+        peer = SimpleNamespace(_connection_lock=Lock(), _connection=first)
+        RcssServerMotion.interrupt_connection(peer)
+        worker.join(timeout=1)
+        assert not worker.is_alive()
+        assert outcome == ["unblocked"]
+    finally:
+        first.close()
+        second.close()
+
+
 @pytest.mark.skipif(not HAS_ROS, reason="Requires built project ROS messages in Linux Pixi")
 def test_feedback_publishes_native_joint_arrays():
     from bitbots_mujoco_sim.rcssservermj_node import RcssServerMotion

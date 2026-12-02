@@ -26,9 +26,11 @@ def generate_launch_description():
             DeclareLaunchArgument("host", default_value="127.0.0.1", description="RCSSServerMJ host"),
             DeclareLaunchArgument("port", default_value="60000", description="RCSSServerMJ agent TCP port"),
             DeclareLaunchArgument("team", default_value="BitBots", description="Simulation team name"),
+            DeclareLaunchArgument("initial_beam", default_value="[]"),
             DeclareLaunchArgument("player_number", default_value="1", description="Player number within the team"),
             DeclareLaunchArgument("enable_symbolic_vision", default_value="false"),
             DeclareLaunchArgument("publish_clock", default_value="true"),
+            DeclareLaunchArgument("kick", default_value="false"),
             DeclareLaunchArgument(
                 "startup_hold_timeout",
                 default_value="10.0",
@@ -49,7 +51,7 @@ def generate_launch_description():
                 "bitbots_rl_motion",
                 "rl_motion.launch",
                 sim="true",
-                kick="false",
+                kick=LaunchConfiguration("kick"),
                 walk_cmd_vel_timeout=LaunchConfiguration("walk_cmd_vel_timeout"),
             ),
             include(
@@ -58,6 +60,7 @@ def generate_launch_description():
                 host=LaunchConfiguration("host"),
                 port=LaunchConfiguration("port"),
                 team=LaunchConfiguration("team"),
+                initial_beam=LaunchConfiguration("initial_beam"),
                 player_number=LaunchConfiguration("player_number"),
                 publish_clock=LaunchConfiguration("publish_clock"),
                 enable_symbolic_vision=LaunchConfiguration("enable_symbolic_vision"),

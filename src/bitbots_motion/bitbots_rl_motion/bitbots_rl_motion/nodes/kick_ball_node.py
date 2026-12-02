@@ -9,7 +9,7 @@ from bitbots_rl_motion.handlers.joint_handler import JointHandler
 from bitbots_rl_motion.handlers.robot_state_handler import RobotStateHandler
 from bitbots_rl_motion.handlers.soccer_command_handler import SoccerCommandHandler
 from bitbots_rl_motion.history_buffer import HistoryBuffer
-from bitbots_rl_motion.nodes.rl_node import RLNode
+from bitbots_rl_motion.nodes.rl_node import RLNode, shutdown_context
 
 
 class KickBallNode(RLNode):
@@ -121,4 +121,4 @@ def main():
     finally:
         executor.shutdown()
         node.destroy_node()
-        rclpy.try_shutdown()
+        shutdown_context()

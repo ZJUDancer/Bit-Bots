@@ -1,7 +1,9 @@
 import math
+import time
 from typing import Optional
 
 import numpy as np
+import rclpy
 import tf2_geometry_msgs  # noqa: F401 - registers PoseStamped transform support
 import tf2_ros
 from bitbots_tf_buffer import Buffer
@@ -196,6 +198,16 @@ class SoccerCommandHandler(Handler):
         self._last_kick_dir_b = _wrap_to_pi(self._kick_dir_odom - yaw_now)
         return self._last_kick_dir_b
 
+    def _shutdown_requested(self):
+        if rclpy.ok():
+            return False
+        self._wait_for_controllable = False
+        self._warm_start_active = False
+        self._kick_active = False
+        self._post_kick_command_active = False
+        self._post_stabilization_stop_active = False
+        return True
+
     def _execute_kick(self, goal_handle):
         """Hold the kick active for the requested timeout, then clear it.
 
@@ -228,7 +240,7 @@ class SoccerCommandHandler(Handler):
         self._kick_abort_requested = False
 
         self._wait_for_controllable = True
-        while self._wait_for_controllable:
+        while rclpy.ok() and self._wait_for_controllable:
             if goal_handle.is_cancel_requested:
                 goal_handle.canceled()
                 result = Kick.Result()
@@ -238,23 +250,28 @@ class SoccerCommandHandler(Handler):
                 self._wait_for_controllable = False
             else:
                 self._node.get_logger().warn("Waiting for robot to be controllable before starting kick...")
-                self._node.get_clock().sleep_for(Duration(seconds=0.02))
+                time.sleep(0.02)
+
+        if self._shutdown_requested():
+            return Kick.Result(result=Kick.Result.ABORTED)
 
         # Warm start: run the policy with a defined command so it can settle into a
         # in domain pose and the observation history fills
         if self._warm_start_duration > 0.0:
             self._warm_start_active = True
             warm_end = self._node.get_clock().now() + Duration(seconds=self._warm_start_duration)
-            while self._node.get_clock().now() < warm_end:
+            while rclpy.ok() and self._node.get_clock().now() < warm_end:
                 if goal_handle.is_cancel_requested:
                     self._warm_start_active = False
                     goal_handle.canceled()
                     result = Kick.Result()
                     result.result = Kick.Result.ABORTED
                     return result
-                self._node.get_clock().sleep_for(Duration(seconds=0.02))
+                time.sleep(0.02)
             self._warm_start_active = False
 
+        if self._shutdown_requested():
+            return Kick.Result(result=Kick.Result.ABORTED)
         self._kick_active = True
         self._node.get_logger().info(
             f"Kick started: dir={math.degrees(self._kick_dir_body):.1f} deg (body), "
@@ -265,7 +282,7 @@ class SoccerCommandHandler(Handler):
         feedback = Kick.Feedback()
         result = Kick.Result()
 
-        while self._node.get_clock().now() < end:
+        while rclpy.ok() and self._node.get_clock().now() < end:
             if goal_handle.is_cancel_requested:
                 self._kick_active = False
                 goal_handle.canceled()
@@ -281,34 +298,41 @@ class SoccerCommandHandler(Handler):
             remaining = (end - self._node.get_clock().now()).nanoseconds / 1e9
             feedback.time_remaining = max(0.0, remaining)
             goal_handle.publish_feedback(feedback)
-            self._node.get_clock().sleep_for(Duration(seconds=0.05))
+            time.sleep(0.05)
         self._kick_active = False
+
+        if self._shutdown_requested():
+            return Kick.Result(result=Kick.Result.ABORTED)
 
         # Post-kick command to stabilize the robot after the kick.
         if self._post_kick_command_duration > 0.0:
             self._post_kick_command_active = True
             post_kick_stand_end = self._node.get_clock().now() + Duration(seconds=self._post_kick_command_duration)
-            while self._node.get_clock().now() < post_kick_stand_end:
+            while rclpy.ok() and self._node.get_clock().now() < post_kick_stand_end:
                 remaining = (post_kick_stand_end - self._node.get_clock().now()).nanoseconds / 1e9
                 self._node.get_logger().warn(f"Post-kick stand active remaining {remaining:.2f} s")
                 feedback.time_remaining = max(0.0, remaining)
                 goal_handle.publish_feedback(feedback)
-                self._node.get_clock().sleep_for(Duration(seconds=0.05))
+                time.sleep(0.05)
         self._post_kick_command_active = False
 
+        if self._shutdown_requested():
+            return Kick.Result(result=Kick.Result.ABORTED)
         if self._post_stabilization_stop_duration > 0.0:
             self._post_stabilization_stop_active = True
             post_stabilization_stop_end = self._node.get_clock().now() + Duration(
                 seconds=self._post_stabilization_stop_duration
             )
-            while self._node.get_clock().now() < post_stabilization_stop_end:
+            while rclpy.ok() and self._node.get_clock().now() < post_stabilization_stop_end:
                 remaining = (post_stabilization_stop_end - self._node.get_clock().now()).nanoseconds / 1e9
                 self._node.get_logger().warn(f"Post-stabilization stop active remaining {remaining:.2f} s")
                 feedback.time_remaining = max(0.0, remaining)
                 goal_handle.publish_feedback(feedback)
-                self._node.get_clock().sleep_for(Duration(seconds=0.05))
+                time.sleep(0.05)
         self._post_stabilization_stop_active = False
 
+        if self._shutdown_requested():
+            return Kick.Result(result=Kick.Result.ABORTED)
         goal_handle.succeed()
         result.result = Kick.Result.SUCCESS
         self._node.get_logger().info("Kick finished.")

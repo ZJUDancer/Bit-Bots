@@ -1,5 +1,8 @@
 # 与新 PiPlus 运动分支整合
 
+当前完整比赛组合入口见仓库根目录 `MACAO_MATCH_ACCEPTANCE.md` 及 `bitbots_macao_match/README.md`。
+本页描述运动与视觉联合入口；不要同时启动它与完整比赛入口。
+
 接手先读 [最新交接](../../../MACAO_HANDOFF.md)，取舍过程见 [整合状态](../../../MACAO_INTEGRATION_STATUS.md)。
 
 ## 分支关系

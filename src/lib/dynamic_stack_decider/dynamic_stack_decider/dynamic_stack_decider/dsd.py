@@ -36,6 +36,20 @@ def discover_elements(path: str) -> dict[str, AbstractStackElement]:
     path = Path(path)
     original_pythonpath = sys.path.copy()
 
+    def package_name(directory):
+        # Use a package's real identity. Loading the same source as both
+        # `actions.foo` and `robot_pkg.actions.foo` breaks import hooks and
+        # shares instrumented bytecode under incompatible module names.
+        parts = []
+        current = directory
+        while (current / "__init__.py").is_file():
+            parts.insert(0, current.name)
+            current = current.parent
+        if parts:
+            sys.path.append(str(current))
+            return ".".join(parts)
+        return directory.name
+
     def discover_module_elements(module_name):
         try:
             if sys.modules.get(module_name, False):
@@ -60,17 +74,19 @@ def discover_elements(path: str) -> dict[str, AbstractStackElement]:
         # update PYTHONPATH so that path is importable as a module
         sys.path.append(str(path.parent))
         if path.name == "__init__.py":
-            module_name = path.parent.name
+            module_name = package_name(path.parent)
         else:
-            module_name = path.name.rsplit(".", 1)[0]
+            prefix = package_name(path.parent) if (path.parent / "__init__.py").is_file() else ""
+            module_name = ".".join(filter(None, [prefix, path.stem]))
         discover_module_elements(module_name)
 
     elif path.is_dir():
         sys.path.append(str(path.parent))
         # discover elements defined in the modules __init__.py file
-        discover_module_elements(path.name)
+        prefix = package_name(path)
+        discover_module_elements(prefix)
         # discover elements of all submodules
-        for _, module_name, _ in pkgutil.walk_packages([str(path)], prefix=path.name + "."):
+        for _, module_name, _ in pkgutil.walk_packages([str(path)], prefix=prefix + "."):
             discover_module_elements(module_name)
 
     else:

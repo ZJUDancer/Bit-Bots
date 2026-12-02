@@ -1,5 +1,7 @@
 # 澳门赛适配交接（2026-12-02）
 
+> 当前比赛整合工作已转到 `feat/macao-match-integration`，最新接手说明见 `MACAO_HANDOFF_CURRENT.md`，实现说明见 `MACAO_MATCH_ACCEPTANCE.md`。下文保留旧审计结果，不代表当前比赛验收通过。
+
 > 本页记录原审计分支的验收。当前 PiPlus 已迁移到 Bit-Bots 原生物理模型，启动与验收要求见 [PiPlus 联合启动](src/bitbots_simulation/bitbots_macao_vision/README.piplus-integration.md)。
 
 ## 先看结论

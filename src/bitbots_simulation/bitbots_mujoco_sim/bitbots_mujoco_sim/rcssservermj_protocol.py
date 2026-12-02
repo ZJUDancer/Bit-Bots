@@ -47,6 +47,16 @@ def send_packet(connection: socket.socket, payload: str) -> None:
     connection.sendall(_LENGTH.pack(len(data)) + data)
 
 
+def initial_beam_message(packet: str, pose: list[float]) -> str:
+    """Encode only a configured placement, and only in the server's Initial state."""
+    if len(pose) != 3 or not all(math.isfinite(value) for value in pose):
+        raise ValueError("initial_beam needs finite x, y and yaw in degrees")
+    games = [node for node in _expressions(packet) if node and node[0] == "GS"]
+    if len(games) != 1 or _field(games[0], "s") != ["initial"]:
+        raise ProtocolError("Configured initial beam requires server state Initial; no in-play teleport is allowed")
+    return "(beam " + " ".join(f"{value:.9g}" for value in pose) + ")"
+
+
 def _read_exact(connection: socket.socket, size: int) -> bytes:
     data = bytearray()
     while len(data) < size:

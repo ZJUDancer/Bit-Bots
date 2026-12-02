@@ -154,3 +154,10 @@ def test_initial_pose_hold_releases_on_missing_feedback_or_timeout(commands):
     assert commands.reply(1.1) == "(syn)"
     assert not commands.startup_hold_expired(1.9)
     assert commands.startup_hold_expired(2.0)
+def test_configured_beam_requires_initial_and_preserves_wire_units():
+    from bitbots_mujoco_sim.rcssservermj_protocol import ProtocolError, initial_beam_message
+
+    assert initial_beam_message("(GS (s initial))", [-2.0, 1.0, -90.0]) == "(beam -2 1 -90)"
+    for packet in ("(GS (s playing))", "(GS (s ready))", "(time (now 1))"):
+        with pytest.raises(ProtocolError):
+            initial_beam_message(packet, [-2.0, 1.0, -90.0])

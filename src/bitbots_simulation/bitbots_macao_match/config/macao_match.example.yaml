@@ -1,0 +1,28 @@
+# Copy this file outside the source tree, fill every null from the actual match
+# setup, and pass its absolute path as match_config. Null is rejected at startup.
+# Team names must match server TI.n. Numeric IDs must match across all teammates.
+identity:
+  team: null
+  opponent: null
+  team_id: null
+  opponent_id: null
+  player: null
+  players_per_team: null
+  # GameState constants: small=0, middle=1, large=2.
+  competition_type: null
+  # GameState color constants, not the robot's jersey texture or server side.
+  own_player_color: null
+  own_goalie_color: null
+  rival_player_color: null
+  rival_goalie_color: null
+# An existing parameter_blackboard/config/fields directory matching the server.
+fieldname: null
+role: null
+position_number: null
+# Optional known placement in the team-relative field frame, yaw in radians.
+# Used for an Initial-only beam and the localization start prior, never live truth.
+# Leave empty when the organizer does not allow configuring an Initial placement.
+initial_pose: []
+# Optional rule-defined pose where this player is placed during removal.
+# Verify against the actual field/rules; no value is guessed from player number.
+penalty_return_pose: []

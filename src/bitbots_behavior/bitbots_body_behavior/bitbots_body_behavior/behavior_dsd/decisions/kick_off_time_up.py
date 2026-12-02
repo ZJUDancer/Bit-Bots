@@ -13,6 +13,14 @@ class KickOffTimeUp(AbstractDecisionElement):
         if self.blackboard.gamestate.has_kick():
             self.publish_debug_data("Reason", "Our kick off")
             return "YES"
+        elif self.blackboard.gamestate.get_kicking_team() == 255:
+            return "YES"
+        elif self.blackboard.config.get("authoritative_kickoff_release", False):
+            # The simulator explicitly clears kt when contact or the restart
+            # timer releases play. Estimated ball movement can be localization
+            # error and must not release a defending robot early.
+            self.publish_debug_data("Reason", "Waiting for server kickoff release")
+            return "NO_NORMAL"
         else:
             if self.blackboard.gamestate.get_secondary_seconds_remaining() == 0:
                 self.publish_debug_data("Reason", "Opp kick off time ended")

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import struct
 import time
 import unittest
 
@@ -9,10 +10,13 @@ HAS_ROS = all(importlib.util.find_spec(name) is not None for name in ("rclpy", "
 
 if HAS_ROS:
     import rclpy
+    from geometry_msgs.msg import TransformStamped
     from bitbots_macao_vision.node import VisionAdapter
     from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
-    from soccer_vision_3d_msgs.msg import BallArray, MarkingArray
+    from rclpy.parameter import Parameter
+    from sensor_msgs.msg import PointCloud2
+    from soccer_vision_3d_msgs.msg import BallArray, MarkingArray, RobotArray
     from std_msgs.msg import String
 
 
@@ -26,9 +30,11 @@ class SharedClientPipelineTest(unittest.TestCase):
         self.executor.add_node(self.adapter)
         self.executor.add_node(self.peer)
         self.balls, self.markings, self.observations = [], [], []
+        self.robots = []
         self.peer.create_subscription(BallArray, "balls_relative", self.balls.append, 5)
         self.peer.create_subscription(MarkingArray, "markings_relative", self.markings.append, 5)
         self.peer.create_subscription(String, "rcss/visual_observations", self.observations.append, 5)
+        self.peer.create_subscription(RobotArray, "robots_relative", self.robots.append, 5)
         self.raw = self.peer.create_publisher(String, "rcss/perception_raw", 10)
         self.wait_until(lambda: self.raw.get_subscription_count() > 0)
 
@@ -88,3 +94,34 @@ class SharedClientPipelineTest(unittest.TestCase):
         self.wait_until(lambda: self.adapter.last_error is not None)
         self.assertEqual(self.adapter.visual_frames, 0)
         self.assertEqual(self.balls, [])
+
+    def test_robot_bounds_contain_only_observed_markers(self):
+        self.send("(time (now 1))(See (P (team Rival)(id 3)(head (pol 2 0 0))(foot (pol 3 0 0))))")
+        self.wait_until(lambda: bool(self.robots))
+        robot = self.robots[-1].robots[0]
+        self.assertAlmostEqual(robot.bb.center.position.z, 2.5)
+        self.assertAlmostEqual(robot.bb.size.z, 1.0)
+        self.assertEqual(robot.bb.size.x, 0.0)
+        self.assertEqual(robot.attributes.player_number, 3)
+        self.assertEqual(robot.attributes.team, 0)
+        self.assertEqual(robot.attributes.state, 0)
+        self.assertEqual(robot.confidence.confidence, -1.0)
+
+    def test_sparse_localization_cloud_is_transformed_not_relabelled(self):
+        self.adapter.set_parameters([Parameter("publish_sparse_line_cloud", value=True)])
+        transform = TransformStamped()
+        transform.header.frame_id = "base_footprint"
+        transform.child_frame_id = "rcss_camera_optical"
+        transform.transform.rotation.w = 1.0
+        transform.transform.translation.x = 1.0
+        transform.transform.translation.y = 2.0
+        transform.transform.translation.z = 3.0
+        self.adapter.line_tf.set_transform_static(transform, "test_fixture")
+        clouds = []
+        self.peer.create_subscription(PointCloud2, "line_mask_relative_pc", clouds.append, 5)
+        self.send("(time (now 1.25))(See (T (pol 2 0 0)))")
+        self.wait_until(lambda: bool(clouds))
+        self.assertEqual(clouds[-1].header.frame_id, "base_footprint")
+        self.assertEqual(clouds[-1].header.stamp.sec, 1)
+        self.assertEqual(clouds[-1].header.stamp.nanosec, 250_000_000)
+        self.assertEqual(struct.unpack("<fff", bytes(clouds[-1].data)), (1.0, 2.0, 5.0))

@@ -1,0 +1,21 @@
+# Development fixture, not the organizer's match configuration.
+identity:
+  team: AuditRival
+  opponent: BitBots
+  team_id: 7
+  opponent_id: 6
+  player: 1
+  players_per_team: 1
+  competition_type: 1
+  own_player_color: 1
+  own_goalie_color: 1
+  rival_player_color: 0
+  rival_goalie_color: 0
+fieldname: middle_division_2026
+role: offense
+position_number: 0
+initial_pose: [-2.0, 0.0, 0.0]
+penalty_return_pose: [-6.025, 4.475, -1.5707963267948966]
+team_communication:
+  target_ip: 127.0.0.1
+  local_target_ports: [5001]

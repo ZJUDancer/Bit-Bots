@@ -9,6 +9,7 @@ from ament_index_python import get_package_share_directory
 from rclpy.executors import ExternalShutdownException
 from rclpy.experimental.events_executor import EventsExecutor
 from rclpy.node import Node
+from rclpy._rclpy_pybind11 import RCLError
 
 from bitbots_rl_motion.handlers import Handler
 from bitbots_rl_motion.handlers.phase import PhaseHandler
@@ -28,6 +29,7 @@ class RLNode(Node, ABC):
         self.declare_parameter("phase.use_phase", False)
         self.declare_parameter("phase.initial_phase", [0.0, np.pi])
         self.declare_parameter("providers", ["CPUExecutionProvider"])
+        self.declare_parameter("inference_threads", 1)
         self.declare_parameter("joints.ordered_relevant_joint_names", [""])
         self.declare_parameter("joints.walkready_state", [0.0])
         self.declare_parameter(
@@ -159,7 +161,16 @@ class RLNode(Node, ABC):
         self._onnx_model_path = Path(path_to_model)
         self.get_logger().warning(f"Loading ONNX model from {self._onnx_model_path}")
         # Load the ONNX model
-        self._onnx_session = rt.InferenceSession(self._onnx_model_path, providers=self.get_parameter("providers").value)
+        threads = self.get_parameter("inference_threads").value
+        if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
+            raise ValueError("inference_threads must be a positive integer")
+        options = rt.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.inter_op_num_threads = 1
+        options.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL
+        self._onnx_session = rt.InferenceSession(
+            self._onnx_model_path, sess_options=options, providers=self.get_parameter("providers").value
+        )
 
         self._onnx_input_name = [inp.name for inp in self._onnx_session.get_inputs()]
         self._onnx_output_name = [out.name for out in self._onnx_session.get_outputs()]
@@ -185,6 +196,16 @@ class RLNode(Node, ABC):
         pass
 
 
+def shutdown_context():
+    try:
+        rclpy.try_shutdown()
+    except RCLError as error:
+        # The middleware's signal handler can finish shutting down between
+        # try_shutdown's validity check and its rcl_shutdown call.
+        if "rcl_shutdown already called" not in str(error):
+            raise
+
+
 def create_main(input_node):
     def main():
         rclpy.init()
@@ -199,7 +220,8 @@ def create_main(input_node):
         except (ExternalShutdownException, KeyboardInterrupt):
             pass
         finally:
+            executor.shutdown()
             node.destroy_node()
-            rclpy.try_shutdown()
+            shutdown_context()
 
     return main

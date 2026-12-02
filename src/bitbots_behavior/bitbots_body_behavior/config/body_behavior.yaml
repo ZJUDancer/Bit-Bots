@@ -1,5 +1,6 @@
 body_behavior:
   ros__parameters:
+    authoritative_kickoff_release: false
     # Data older than this is seen as non existent
     team_data_timeout: 2
 

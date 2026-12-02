@@ -3,6 +3,7 @@
   <arg name="host" default="127.0.0.1" description="RCSSServerMJ host"/>
   <arg name="port" default="60000" description="RCSSServerMJ agent TCP port"/>
   <arg name="team" default="BitBots" description="Team name on the simulation server"/>
+  <arg name="initial_beam" default="[]"/>
   <arg name="player_number" default="1" description="Player number within the simulation team"/>
   <arg name="publish_clock" default="true" description="Publish server time to /clock in this ROS domain"/>
   <arg name="enable_symbolic_vision" default="false" description="Forward complete perceptions to the visual adapter"/>
@@ -12,6 +13,7 @@
     <param name="host" value="$(var host)"/>
     <param name="port" value="$(var port)"/>
     <param name="team" value="$(var team)"/>
+    <param name="initial_beam" value="$(var initial_beam)"/>
     <param name="player_number" value="$(var player_number)"/>
     <param name="publish_clock" value="$(var publish_clock)"/>
     <param name="enable_symbolic_vision" value="$(var enable_symbolic_vision)" type="bool"/>

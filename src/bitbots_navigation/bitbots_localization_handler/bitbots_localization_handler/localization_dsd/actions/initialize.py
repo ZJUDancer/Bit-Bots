@@ -54,7 +54,16 @@ class InitSide(AbstractLocalizationActionElement):
         self.blackboard.node.get_logger().debug("Initializing on the side lines of our side")
         while not self.blackboard.reset_filter_proxy.wait_for_service(timeout_sec=3.0):
             self.blackboard.node.get_logger().info("Localization reset service not available, waiting again...")
-        self.blackboard.reset_filter_proxy.call_async(ResetFilter.Request(init_mode=ResetFilter.Request.OWN_SIDELINE))
+        # A start placement is not a known pose after an in-play penalty reset.
+        pose = (
+            self.blackboard.initial_pose if self.blackboard.gamestate.get_main_state() in (0, 1)
+            else self.blackboard.penalty_return_pose
+        )
+        request = (
+            ResetFilter.Request(init_mode=ResetFilter.Request.POSE, x=pose[0], y=pose[1], angle=pose[2])
+            if pose else ResetFilter.Request(init_mode=ResetFilter.Request.OWN_SIDELINE)
+        )
+        self.blackboard.reset_filter_proxy.call_async(request)
         return self.pop()
 
 

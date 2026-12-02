@@ -117,13 +117,20 @@ $DoOnce
         OUR --> #NormalBehavior
         ELSE --> #DefensiveSetPlay
 
+#NormalWithKickoffProtection
+$KickOffTimeUp
+    YES --> #NormalBehavior
+    NO_NORMAL --> #StandAndLook
+    NO_FREEKICK --> #DefensiveSetPlay
+
 #PlayingBehavior
 $SecondaryStateDecider
     PENALTYSHOOT --> #PenaltyShootoutBehavior
     TIMEOUT --> #StandAndLook
     ELSE --> #SetPlaySituation
-    NORMAL --> #NormalBehavior
-    OVERTIME --> #NormalBehavior
+    NORMAL --> #NormalWithKickoffProtection
+    OVERTIME --> #NormalWithKickoffProtection
+
 
 
 -->BodyBehavior

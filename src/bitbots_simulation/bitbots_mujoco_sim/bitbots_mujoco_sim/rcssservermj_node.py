@@ -12,6 +12,7 @@ import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from bitbots_msgs.msg import JointCommand
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.logging import get_logger
 from rclpy.node import Node
@@ -27,6 +28,7 @@ from bitbots_mujoco_sim.rcssservermj_protocol import (
     ProtocolError,
     ServerRejectedError,
     init_message,
+    initial_beam_message,
     parse_motion_perception,
     receive_packet,
     send_packet,
@@ -67,8 +69,17 @@ class RcssServerMotion(Node):
         if not self.imu_frame:
             raise ValueError("imu_frame must name the robot's IMU frame")
         self._init = init_message(team, player)
+        self.initial_beam = self.declare_parameter(
+            "initial_beam", [], ParameterDescriptor(dynamic_typing=True)
+        ).value
+        if self.initial_beam and (
+            len(self.initial_beam) != 3 or not all(math.isfinite(value) for value in self.initial_beam)
+        ):
+            raise ValueError("initial_beam must be empty or contain finite x, y and yaw in degrees")
         self._commands = MotorCommands(_native_gains(), command_timeout)
         self._command_lock = Lock()
+        self._connection_lock = Lock()
+        self._connection = None
 
         clock_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self._clock_publisher = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
@@ -123,6 +134,8 @@ class RcssServerMotion(Node):
         last_sample_ns = None
         invalid_since = None
         with socket.create_connection((self.host, self.port), timeout=self.socket_timeout) as connection:
+            with self._connection_lock:
+                self._connection = connection
             connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             send_packet(connection, self._init)
             while not stopping.is_set() and rclpy.ok():
@@ -152,6 +165,9 @@ class RcssServerMotion(Node):
                 invalid_since = None
                 time_reversed = last_sample_ns is not None and sample.time_ns < last_sample_ns
                 if last_sample_ns is None:
+                    if self.initial_beam:
+                        send_packet(connection, initial_beam_message(packet, self.initial_beam))
+                        self.get_logger().info("Sent the configured Initial-only placement; no live position truth is used")
                     self.get_logger().info("Received PiPlus joint and IMU feedback")
                     if self.startup_hold_timeout > 0:
                         with self._command_lock:
@@ -169,6 +185,15 @@ class RcssServerMotion(Node):
                     self._raw_perceptions.publish(String(data=packet))
                 self._send_reply(connection, valid_feedback=not time_reversed)
 
+    def interrupt_connection(self):
+        """Unblock a pending TCP receive before joining the network worker."""
+        with self._connection_lock:
+            if self._connection is not None:
+                try:
+                    self._connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # Already closed by the peer or by the run context.
+
 
 def main(args=None) -> int:
     rclpy.init(args=args)
@@ -185,6 +210,7 @@ def main(args=None) -> int:
                     executor.spin_once(timeout_sec=0.1)
             finally:
                 stopping.set()
+                node.interrupt_connection()
             network.result()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
