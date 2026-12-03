@@ -168,11 +168,15 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
                     active = AGENT_ACTIVE.search(line)
                     if active and active.groups() in expected_players:
                         active_players.add(active.groups())
-                    if line.startswith("[INFO] Opening READY:"):
-                        print("All players placed. READY started.", flush=True)
+                    if line.startswith("[INFO] Opening POSITIONING:"):
+                        print("All players placed and walking to their kickoff positions.", flush=True)
                         deadline = None
-                    if line.startswith("[INFO] Opening SET:"):
-                        print("Both teams are in SET. Press K in the MuJoCo window to start.", flush=True)
+                    if line.startswith("[INFO] Opening READY:"):
+                        if options.render:
+                            print("Both teams are READY. Press K in the MuJoCo window to kick off.", flush=True)
+                        else:
+                            print("All players placed. READY started.", flush=True)
+                        deadline = None
                 if stopping:
                     break
                 if server.poll() is not None:
@@ -181,7 +185,7 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
                     raise RuntimeError(f"Team runner exited with status {clients.returncode}. See {client_log}")
                 if deadline is not None and time.monotonic() >= deadline:
                     raise RuntimeError(
-                        f"Timed out before READY with {len(active_players)}/{len(expected_players)} clients connected."
+                        f"Timed out waiting for initial placement with {len(active_players)}/{len(expected_players)} clients connected."
                     )
                 time.sleep(0.25)
         print("Closing match.", flush=True)

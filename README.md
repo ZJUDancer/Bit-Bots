@@ -31,7 +31,7 @@ pixi run -e default python -m venv ../dancer-rcssservermj/.venv
 pixi run -e default build --packages-up-to bitbots_macao_match --parallel-workers 2
 ```
 
-构建完成后，在 `Bit-Bots` 根目录用一条命令启动。六台机器人加入后在 READY 阶段走位。MuJoCo 窗口出现 `SET: Press K to start` 后，按 **K** 开赛。
+构建完成后，在 `Bit-Bots` 根目录用一条命令启动。机器人进场后自行走位，站稳后窗口显示 `READY: Press K to kick off`，按 **K** 开球。
 
 ```bash
 pixi run -e default macao
