@@ -203,7 +203,7 @@ def main(args=None):
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
     parser.add_argument("--rgbd-resolution", help="Optional camera size such as 320x180, for RGB-D only")
     parser.add_argument("--render", action=argparse.BooleanOptionalAction, default=True, help="Show the MuJoCo viewer")
-    parser.add_argument("--detailed-view", action="store_true", help="Render the full robot meshes")
+    parser.add_argument("--detailed-view", action="store_true", help="Use the larger viewer with shadows and reflections")
     parser.add_argument("--logs", type=Path, default=Path("log/macao"), help="Directory for timestamped run logs")
     parser.add_argument("--startup-timeout", type=int, default=180, help="Seconds to wait for both teams to place")
     options = parser.parse_args(args)
