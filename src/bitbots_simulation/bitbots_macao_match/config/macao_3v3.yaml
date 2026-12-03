@@ -1,5 +1,6 @@
-# HSL Middle 3v3 local roster. Each robot has a separate ROS domain.
+# HSL Small (9 x 6 m) 3v3 local roster. Each robot has a separate ROS domain.
 # Both teams use the same team-relative poses and distinct team IDs/UDP channels.
+# Walk-in positions sit just inside the touchline in each team's own half.
 robots:
   - domain: 71
     match_config: &blue
@@ -15,11 +16,11 @@ robots:
         own_goalie_color: 0
         rival_player_color: 1
         rival_goalie_color: 1
-      fieldname: middle_division_2026
+      fieldname: small_division_2026
       goalkeeper: 1
       role: goalie
       position_number: 0
-      initial_pose: &opening_1 [-6.025, 4.475, -1.5707963267948966]
+      initial_pose: &opening_1 [-3.9, 2.975, -1.5707963267948966]
       penalty_return_pose: *opening_1
   - domain: 72
     match_config:
@@ -27,7 +28,7 @@ robots:
       identity: {<<: *blue_identity, player: 2}
       role: defense
       position_number: 0
-      initial_pose: &opening_2 [-4.025, 4.475, -1.5707963267948966]
+      initial_pose: &opening_2 [-2.6, 2.975, -1.5707963267948966]
       penalty_return_pose: *opening_2
   - domain: 73
     match_config:
@@ -35,7 +36,7 @@ robots:
       identity: {<<: *blue_identity, player: 3}
       role: offense
       position_number: 0
-      initial_pose: &opening_3 [-1.475, 4.475, -1.5707963267948966]
+      initial_pose: &opening_3 [-1.0, 2.975, -1.5707963267948966]
       penalty_return_pose: *opening_3
   - domain: 81
     match_config: &red
@@ -51,7 +52,7 @@ robots:
         own_goalie_color: 1
         rival_player_color: 0
         rival_goalie_color: 0
-      fieldname: middle_division_2026
+      fieldname: small_division_2026
       goalkeeper: 1
       role: goalie
       position_number: 0

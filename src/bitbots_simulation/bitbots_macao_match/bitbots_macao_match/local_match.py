@@ -1,4 +1,4 @@
-"""Start the paired HSL Middle server and the local PiPlus match roster."""
+"""Start the paired simulator and the local PiPlus match roster."""
 
 import argparse
 import os
@@ -15,7 +15,7 @@ from ament_index_python.packages import PackageNotFoundError, get_package_share_
 
 from bitbots_macao_match.team import load_robots
 
-RULES = {3: "mf_26", 5: "ma_26"}
+MATCH_FIELDS = {3: ("HSL Small", "hsl_s_26", "mf_26"), 5: ("HSL Middle", "hsl_m_26", "ma_26")}
 AGENT_ACTIVE = re.compile(r"Agent (\S+) #(\d+) @ .* activated\.")
 VIEWER_REMOVED = "[INFO] Monitor <rcsssmj.monitor.mujoco_monitor.MujocoMonitor object"
 
@@ -64,6 +64,7 @@ def resolve_server(explicit):
 
 def launch_match(options, server_executable, roster, teams, expected_players, log_dir):
     agent_port, monitor_port = local_ports()
+    _, field, rules = MATCH_FIELDS[options.players]
     environment = {
         **os.environ,
         "OPENBLAS_NUM_THREADS": "1",
@@ -93,12 +94,12 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
         "--mport",
         str(monitor_port),
         "--field",
-        "hsl_m_26",
+        field,
         "--rules",
-        RULES[options.players],
+        rules,
         "--teams",
         *teams,
-        "--auto-kickoff",
+        "--manual-kickoff" if options.render else "--auto-kickoff",
         "--sequential",
         "--sync",
         "--render" if options.render else "--no-render",
@@ -168,8 +169,10 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
                     if active and active.groups() in expected_players:
                         active_players.add(active.groups())
                     if line.startswith("[INFO] Opening READY:"):
-                        print("All players placed. READY started, followed by SET and kickoff.", flush=True)
+                        print("All players placed. READY started.", flush=True)
                         deadline = None
+                    if line.startswith("[INFO] Opening SET:"):
+                        print("Both teams are in SET. Press K in the MuJoCo window to start.", flush=True)
                 if stopping:
                     break
                 if server.poll() is not None:
@@ -191,7 +194,7 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
 
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--players", type=int, choices=RULES, default=3, help="Players on each team (default: 3)")
+    parser.add_argument("--players", type=int, choices=MATCH_FIELDS, default=3, help="Players per team: 3 on HSL Small or 5 on HSL Middle")
     parser.add_argument("--server", type=Path, help="Executable from the paired server checkout")
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
     parser.add_argument("--rgbd-resolution", help="Optional camera size such as 320x180, for RGB-D only")
@@ -219,7 +222,8 @@ def main(args=None):
     log_dir = options.logs.expanduser().resolve() / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     try:
         log_dir.mkdir(parents=True)
-        print(f"HSL Middle {options.players}v{options.players} ({options.vision_mode}). Logs: {log_dir}", flush=True)
+        field_name, _, _ = MATCH_FIELDS[options.players]
+        print(f"{field_name} {options.players}v{options.players} ({options.vision_mode}). Logs: {log_dir}", flush=True)
         launch_match(options, server, roster, teams, players, log_dir)
     except (OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\nMatch logs: {log_dir}\n")

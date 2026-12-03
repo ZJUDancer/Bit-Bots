@@ -9,7 +9,7 @@ All code is written as individual ROS 2 packages.
 
 ## 澳门赛仿真快速开始
 
-这套适配让两个 Bit-Bots 队伍用原生 22 关节 PiPlus 在 ZJUDancer 的 HSL Middle 场地比赛。
+这套适配让两个 Bit-Bots 队伍用原生 22 关节 PiPlus 在 ZJUDancer 仿真器里比赛。3v3 使用 9 × 6 米的 HSL Small 场地。
 支持 Ubuntu Linux 或带 WSLg 的 WSL 2。从 Ubuntu 终端执行下面的命令。
 先安装 [Pixi](https://pixi.sh/latest/installation/)，并确认你有权限克隆两个仓库。
 WSL 下请把源码放在 Ubuntu 的家目录，例如 `~/src`。
@@ -31,15 +31,15 @@ pixi run -e default python -m venv ../dancer-rcssservermj/.venv
 pixi run -e default build --packages-up-to bitbots_macao_match --parallel-workers 2
 ```
 
-构建完成后，在 `Bit-Bots` 根目录用一条命令启动。六台机器人加入后自动初始摆位，然后依次进入 READY、SET 和 PLAYING。
+构建完成后，在 `Bit-Bots` 根目录用一条命令启动。六台机器人加入后在 READY 阶段走位。MuJoCo 窗口出现 `SET: Press K to start` 后，按 **K** 开赛。
 
 ```bash
 pixi run -e default macao
 ```
 
-- **5v5** `pixi run -e default macao --players 5`
+- **HSL Middle 5v5** `pixi run -e default macao --players 5`
 - **RGB-D** `pixi run -e default macao --vision-mode rgbd`。需要可用的 OpenGL/EGL 后端。
-- **无窗口运行** `pixi run -e default macao --no-render`
+- **无窗口运行并自动开赛** `pixi run -e default macao --no-render`
 - **自定义服务端位置** `pixi run -e default macao --server /path/to/rcssservermj`
 
 关掉 MuJoCo 窗口，或在启动比赛的终端按 Ctrl+C，可以退出整场比赛。

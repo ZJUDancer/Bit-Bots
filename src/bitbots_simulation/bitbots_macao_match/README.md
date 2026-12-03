@@ -95,11 +95,12 @@ Use `check_domain --running` in each robot's domain to audit ownership.
 
 ### Multi-robot cooperation
 
-Start the paired HSL Middle server with the roster's blue and red team names.
-For 5v5, use `--rules ma_26` and `macao_5v5.yaml` in the commands below.
+Start the paired server on HSL Small with the roster's blue and red team names.
+The 3v3 rule preset matches the three-player roster on this pitch. For 5v5, use
+`--field hsl_m_26 --rules ma_26` and `macao_5v5.yaml` in the commands below.
 
 ```sh
-rcssservermj --field hsl_m_26 --rules mf_26 --teams BitBots AuditRival --sequential --auto-kickoff
+rcssservermj --field hsl_s_26 --rules mf_26 --teams BitBots AuditRival --sequential --auto-kickoff
 ```
 
 Start the shared ROS router as above, then launch the matching roster with the
