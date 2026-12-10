@@ -4,6 +4,7 @@
     <arg name="sim" default="false" />
     <arg name="authoritative_kickoff_release" default="false"/>
     <arg name="formation_goalkeeper" default="0"/>
+    <arg name="macao_native_state" default="false"/>
 
 
     <node pkg="bitbots_body_behavior" exec="body_behavior" output="screen" respawn="true">
@@ -13,6 +14,7 @@
         <param from="$(find-pkg-share bitbots_body_behavior)/config/animations.yaml"/>
         <param name="authoritative_kickoff_release" value="$(var authoritative_kickoff_release)"/>
         <param name="formation_goalkeeper" value="$(var formation_goalkeeper)" type="int"/>
+        <param name="macao_native_state" value="$(var macao_native_state)" type="bool"/>
         <param name="odom_frame" value="$(var tf_prefix)odom"/>
         <param name="map_frame" value="$(var tf_prefix)map"/>
         <param name="base_footprint_frame" value="$(var tf_prefix)base_footprint"/>

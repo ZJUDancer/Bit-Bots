@@ -4,6 +4,7 @@
     <arg name="sim" default="false" description="true: activates simulation time and might load different parameters"/>
     <arg name="initial_pose" default="[]" description="Optional configured placement prior [x, y, yaw radians], never live truth"/>
     <arg name="penalty_return_pose" default="[]" description="Optional rule-defined removal pose prior in team coordinates"/>
+    <arg name="macao_native_state" default="false"/>
 
     <!-- load localization -->
     <node pkg="bitbots_localization" exec="localization" name="bitbots_localization" output="screen" >
@@ -18,6 +19,7 @@
     </node>
 
     <node pkg="bitbots_localization_handler" exec="localization_handler" output="screen">
+        <param name="macao_native_state" value="$(var macao_native_state)" type="bool"/>
         <param name="initial_pose" value="$(var initial_pose)"/>
         <param name="penalty_return_pose" value="$(var penalty_return_pose)"/>
         <param name="use_sim_time" value="$(var sim)"/>

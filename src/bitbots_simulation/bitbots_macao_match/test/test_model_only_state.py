@@ -1,13 +1,13 @@
 """Use native packets, including the real paired server serializer when present."""
 
-import pytest
+from types import SimpleNamespace
 
+import pytest
 from bitbots_macao_match.model_only_state import MODES, decode_model_only_state
 
 
 def packet(mode="PlayOn", ko=-1, penalty="(Pen (p 0)(s 0.00))", extra=""):
-    return (f"(time (now 12.345))(GS (t 5.25)(pm {mode})(tl Ours)(tr Rival)"
-            f"(sl 2)(sr 1)(st 0)(ko {ko}){extra}){penalty}")
+    return f"(time (now 12.345))(GS (t 5.25)(pm {mode})(tl Ours)(tr Rival)(sl 2)(sr 1)(st 0)(ko {ko}){extra}){penalty}"
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -39,13 +39,24 @@ def test_set_play_stop_is_distinct_from_penalty():
     assert state.stopped and not state.penalized and state.restart_side == 0
 
 
-@pytest.mark.parametrize("text", [
-    packet("FutureMode"), packet("Ready"), packet("KickOff_Left", 1), packet("PlayOn", 0),
-    packet(penalty=""), packet(penalty="(Pen (p 0)(s 2))"),
-    packet(penalty="(Pen (p 1)(s nan))"), packet().replace("(t 5.25)", "(t -1)"),
-    packet().replace("12.345", "nan"), packet().replace("(st 0)", "(st 2)"),
-    packet(extra="(ko -1)"), packet().replace("Rival", "Ours"), packet()+packet(),
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        packet("FutureMode"),
+        packet("Ready"),
+        packet("KickOff_Left", 1),
+        packet("PlayOn", 0),
+        packet(penalty=""),
+        packet(penalty="(Pen (p 0)(s 2))"),
+        packet(penalty="(Pen (p 1)(s nan))"),
+        packet().replace("(t 5.25)", "(t -1)"),
+        packet().replace("12.345", "nan"),
+        packet().replace("(st 0)", "(st 2)"),
+        packet(extra="(ko -1)"),
+        packet().replace("Rival", "Ours"),
+        packet() + packet(),
+    ],
+)
 def test_malformed_or_ambiguous_input_is_rejected(text):
     with pytest.raises(ValueError):
         decode_model_only_state(text)
@@ -53,6 +64,34 @@ def test_malformed_or_ambiguous_input_is_rejected(text):
 
 def test_absent_gs_is_not_playing():
     assert decode_model_only_state("(time (now 1))(See)") is None
+
+
+@pytest.mark.parametrize(
+    "own_team,own_id,rival_id,expected_score",
+    [
+        ("Ours", 6, 7, 2),
+        ("Rival", 7, 6, 1),
+    ],
+)
+def test_behavior_projection_resolves_teams_by_wire_names(own_team, own_id, rival_id, expected_score):
+    identity = SimpleNamespace(
+        team=own_team, opponent="Rival" if own_team == "Ours" else "Ours", team_id=own_id, opponent_id=rival_id
+    )
+    state = decode_model_only_state(packet("KickOff_Left", 0))
+    fields = state.behavior_fields(identity)
+    assert fields["own_score"] == expected_score
+    assert fields["kicking_team"] == 6
+    assert "seconds_remaining" not in fields and "message_budget" not in fields and "game_phase" not in fields
+    assert not fields["penalized_in_place"]
+    released = decode_model_only_state(packet()).behavior_fields(identity)
+    assert released["kicking_team"] == 255
+
+
+def test_missing_opponent_keeps_behavior_stopped_instead_of_guessing_its_side():
+    identity = SimpleNamespace(team="Ours", opponent="Rival", team_id=6, opponent_id=7)
+    state = decode_model_only_state(packet("Initial").replace("(tr Rival)", ""))
+    with pytest.raises(ValueError, match="Waiting for configured"):
+        state.behavior_fields(identity)
 
 
 def test_real_baseline_serializers_and_enum():
@@ -63,5 +102,5 @@ def test_real_baseline_serializers_and_enum():
         ko = 0 if mode.value in ("Ready", "KickOff_Left") else 1 if mode.value == "KickOff_Right" else -1
         game = perceptions.GameStatePerception(1.25, mode.value, "Ours", "Rival", 2, 1, False, ko)
         penalty = perceptions.PenaltyPerception(True, 3.75)
-        state = decode_model_only_state("(time (now 4.125))"+game.to_sexp()+penalty.to_sexp())
+        state = decode_model_only_state("(time (now 4.125))" + game.to_sexp() + penalty.to_sexp())
         assert state.play_mode == mode.value and state.penalized and state.penalty_seconds == 3.75

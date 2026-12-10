@@ -18,6 +18,15 @@ class SecondaryStateDecider(AbstractDecisionElement):
         set_play_number = self.blackboard.gamestate.get_set_play()
         game_phase_number = self.blackboard.gamestate.get_game_phase()
 
+        native_mode = self.blackboard.gamestate.get_native_play_mode()
+        if isinstance(native_mode, str):
+            if native_mode.startswith("penalty_shoot_"):
+                return "PENALTYSHOOT"
+            if set_play_number == GameState.SET_PLAY_NONE:
+                # The baseline does not expose half/extra-time metadata. Its
+                # open-play modes use the same soccer behavior, not a fake phase.
+                return "NORMAL"
+
         # todo this is a temporary hack to make GUI work
         if game_phase_number == GameState.GAME_PHASE_NORMAL and set_play_number == GameState.SET_PLAY_NONE:
             return "NORMAL"

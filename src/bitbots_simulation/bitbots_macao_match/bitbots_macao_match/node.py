@@ -13,6 +13,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, String
 
 from bitbots_macao_match.game_state import Identity, convert_game_state
+from bitbots_macao_match.model_only_state import decode_model_only_state
 
 
 class GameStateAdapter(Node):
@@ -22,11 +23,15 @@ class GameStateAdapter(Node):
         for item in fields(Identity):
             identity[item.name] = self.declare_parameter(item.name, "" if item.type is str else -1).value
         self.identity = Identity(**identity)
+        self.protocol = self.declare_parameter("server_protocol", "legacy").value
+        if self.protocol not in {"legacy", "model-only"}:
+            raise ValueError("server_protocol must be legacy or model-only")
         self.goalkeeper = self.declare_parameter("goalkeeper", 0).value
         self.timeout = self.declare_parameter("state_timeout", 1.0).value
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("state_timeout must be finite and positive")
         self.publisher = self.create_publisher(GameState, "gamestate", 1)
+        self.native_publisher = self.create_publisher(String, "rcss/native_game_state", 1)
         self.stop_publisher = self.create_publisher(Bool, "game_controller/stop_msg", 1)
         self.status = self.create_publisher(String, "rcss/game_state_status", 1)
         self.create_subscription(String, "rcss/perception_raw", self.on_raw, 5)
@@ -39,6 +44,17 @@ class GameStateAdapter(Node):
 
     def on_raw(self, raw):
         try:
+            if self.protocol == "model-only":
+                native = decode_model_only_state(raw.data)
+                if native is None:
+                    return
+                message = native.behavior_fields(self.identity)
+                self.failure = None
+                self.last_message = message
+                self.last_received = time.monotonic()
+                self.native_publisher.publish(String(data=json.dumps({"valid": True, **message})))
+                self.stop_publisher.publish(Bool(data=message["stopped"]))
+                return
             converted = convert_game_state(raw.data, self.identity, self.goalkeeper)
             if converted is None:
                 return
@@ -61,6 +77,9 @@ class GameStateAdapter(Node):
 
     def publish_stopped(self):
         self.stop_publisher.publish(Bool(data=True))
+        if self.protocol == "model-only":
+            self.native_publisher.publish(String(data=json.dumps({"valid": False, "error": self.failure})))
+            return
         if self.last_message is not None:
             message = copy.deepcopy(self.last_message)
             # Retain the last real timestamp; this is a conservative stale-state override.
@@ -76,12 +95,20 @@ class GameStateAdapter(Node):
                 f"Game state unavailable: {self.failure or 'GS timed out'}", throttle_duration_sec=2.0
             )
         else:
-            self.stop_publisher.publish(Bool(data=self.last_message.stopped))
-        self.status.publish(String(data=json.dumps({
-            "valid": not stale and self.failure is None,
-            "age_wall_s": age, "error": self.failure,
-            "stale_stop_override": self.last_message is not None and (stale or self.failure is not None),
-        })))
+            stopped = self.last_message["stopped"] if self.protocol == "model-only" else self.last_message.stopped
+            self.stop_publisher.publish(Bool(data=stopped))
+        self.status.publish(
+            String(
+                data=json.dumps(
+                    {
+                        "valid": not stale and self.failure is None,
+                        "age_wall_s": age,
+                        "error": self.failure,
+                        "stale_stop_override": self.last_message is not None and (stale or self.failure is not None),
+                    }
+                )
+            )
+        )
 
 
 def main(args=None):

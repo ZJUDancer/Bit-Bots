@@ -7,8 +7,9 @@ This is deliberately separate from the legacy TI/RI decoder.
 import math
 from dataclasses import dataclass
 
-from bitbots_macao_match.game_state import field, integer
 from bitbots_macao_vision.protocol import parse
+
+from bitbots_macao_match.game_state import field, integer
 
 # (main state, set play, restart side). Goal pauses stop play; they are not
 # free kicks for the team that scored. Offside names identify the restart owner
@@ -25,9 +26,14 @@ MODES = {
     "GameOver": (4, 0, None),
 }
 for _prefix, _set_play in (
-    ("KickIn", 4), ("corner_kick", 6), ("goal_kick", 5),
-    ("indirect_free_kick", 2), ("direct_free_kick", 1),
-    ("penalty_kick", 3), ("penalty_shoot", 3), ("offside", 2),
+    ("KickIn", 4),
+    ("corner_kick", 6),
+    ("goal_kick", 5),
+    ("indirect_free_kick", 2),
+    ("direct_free_kick", 1),
+    ("penalty_kick", 3),
+    ("penalty_shoot", 3),
+    ("offside", 2),
 ):
     for _side, _number in (("left", 0), ("right", 1)):
         _suffix = _side.title() if _prefix == "KickIn" else _side
@@ -69,6 +75,30 @@ class ModelOnlyState:
     def stopped(self):
         return self.set_play_stopped or self.main_state in (0, 2, 4)
 
+    def behavior_fields(self, identity):
+        """Project only facts used by behavior; do not construct a full GameState.
+
+        Pen describes an off-field sit-out, so it is never an in-place penalty.
+        The no-owner value follows GameStatusCapsule's existing public contract.
+        """
+        if set(self.teams) != {identity.team, identity.opponent}:
+            raise ValueError("Waiting for configured own and opponent team names in GS")
+        own = self.teams.index(identity.team)
+        ids = {identity.team: identity.team_id, identity.opponent: identity.opponent_id}
+        owner = self.restart_side
+        return {
+            "stamp": self.stamp,
+            "play_mode": self.play_mode,
+            "main_state": self.main_state,
+            "set_play": self.set_play,
+            "kicking_team": 255 if owner is None else ids[self.teams[owner]],
+            "own_score": self.scores[own],
+            "rival_score": self.scores[1 - own],
+            "stopped": self.stopped,
+            "penalized": self.penalized,
+            "penalized_in_place": False,
+        }
+
 
 def decode_model_only_state(text):
     """Return native facts, or None for a perception without GS.
@@ -95,8 +125,7 @@ def decode_model_only_state(text):
     mode = field(game, "pm")[0]
     if mode not in MODES:
         raise ValueError(f"Unsupported play mode: {mode!r}")
-    teams = tuple(None if (value := field(game, tag, optional=True)) is None else value[0]
-                  for tag in ("tl", "tr"))
+    teams = tuple(None if (value := field(game, tag, optional=True)) is None else value[0] for tag in ("tl", "tr"))
     if teams[0] is not None and teams[0] == teams[1]:
         raise ValueError("Server team names must differ")
     scores = tuple(integer(field(game, tag)[0], 0, 255) for tag in ("sl", "sr"))
@@ -114,5 +143,6 @@ def decode_model_only_state(text):
     seconds = _finite(field(penalty, "s")[0], "penalty time")
     if not penalized and seconds != 0:
         raise ValueError("Unpenalized player has a nonzero sit-out time")
-    return ModelOnlyState(stamp, play_time, mode, teams, scores, stopped,
-                          None if kickoff == -1 else kickoff, penalized, seconds)
+    return ModelOnlyState(
+        stamp, play_time, mode, teams, scores, stopped, None if kickoff == -1 else kickoff, penalized, seconds
+    )
