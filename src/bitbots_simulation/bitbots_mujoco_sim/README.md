@@ -1,5 +1,10 @@
 # RCSSServerMJ motion adapter
 
+> This branch targets the canonical Macao server with the native PiPlus model.
+> Read [the current pairing and validation scope](README.canonical-macao.md)
+> first. Older server revisions and runtime results below are historical and
+> do not establish acceptance of this new pair.
+
 The `rcssservermj_motion` node connects one PiPlus robot to an external RCSSServerMJ match.
 It publishes the same ROS messages used by the native simulator and accepts the same
 position commands. The robot's behavior, motion policies, and hardware control manager (HCM)

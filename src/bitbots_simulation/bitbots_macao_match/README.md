@@ -1,5 +1,10 @@
 # Macau match composition
 
+> For this branch, use the [canonical Macao pairing](../bitbots_mujoco_sim/README.canonical-macao.md).
+> The multiplayer results listed below were obtained with an earlier integrated
+> server. They have not been re-established on the canonical-server/native-model
+> pair, and must not be used as its match-acceptance evidence.
+
 For installation and the local match command, see the [quick start](../../../README.md#澳门赛仿真快速开始).
 
 ## Validation scope
