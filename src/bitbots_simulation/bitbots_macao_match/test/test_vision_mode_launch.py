@@ -30,6 +30,7 @@ def test_vision_mode_selects_one_producer(mode, monkeypatch):
     context = LaunchContext()
     context.launch_configurations.update(
         match_config=str(share / "config/macao_demo_ours.yaml"),
+        server_protocol="legacy",
         vision_mode=mode,
         localization="true",
         path_planning="true",

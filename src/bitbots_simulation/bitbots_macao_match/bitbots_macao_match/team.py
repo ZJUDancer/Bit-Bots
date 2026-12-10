@@ -55,7 +55,9 @@ def load_robots(path):
             raise ValueError(f"The configured {name} roster is incomplete")
         opponent = rosters.get(identity.opponent)
         if opponent is not None and (opponent.opponent, opponent.team_id, opponent.opponent_id) != (
-            identity.team, identity.opponent_id, identity.team_id
+            identity.team,
+            identity.opponent_id,
+            identity.team_id,
         ):
             raise ValueError("The two teams do not agree on names and IDs")
     return robots
@@ -92,13 +94,28 @@ def main(args=None):
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--teamcom", action="store_true")
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
-    parser.add_argument("--startup-socket-timeout", type=float, default=75.0,
-                        help="Seconds to wait for initial scene assembly (default: %(default)s)")
-    parser.add_argument("--socket-timeout", type=float, default=30.0,
-                        help="Seconds between server packets, including scene rebuilds (default: %(default)s)")
-    parser.add_argument("--startup-hold-timeout", type=float, default=75.0,
-                        help="Seconds to wait for the first joint command (default: %(default)s)")
+    parser.add_argument("--server-protocol", choices=("legacy", "model-only"), default="legacy")
+    parser.add_argument(
+        "--startup-socket-timeout",
+        type=float,
+        default=75.0,
+        help="Seconds to wait for initial scene assembly (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--socket-timeout",
+        type=float,
+        default=30.0,
+        help="Seconds between server packets, including scene rebuilds (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--startup-hold-timeout",
+        type=float,
+        default=75.0,
+        help="Seconds to wait for the first joint command (default: %(default)s)",
+    )
     options = parser.parse_args(args)
+    if options.server_protocol == "model-only" and options.vision_mode == "rgbd":
+        parser.error("Model-only supports symbolic vision, not RGB-D")
     robots = load_robots(options.team_config.resolve())
     if options.teamcom:
         validate_team_networks(robots)
@@ -110,8 +127,9 @@ def main(args=None):
         for domain, _, _ in robots:
             environment = {**os.environ, "ROS_DOMAIN_ID": str(domain)}
             environment.setdefault("PYTHONPYCACHEPREFIX", str(options.logs.resolve() / ".python-cache"))
-            subprocess.run(["ros2", "run", "bitbots_macao_match", "check_domain"], env=environment,
-                           check=True, timeout=25)
+            subprocess.run(
+                ["ros2", "run", "bitbots_macao_match", "check_domain"], env=environment, check=True, timeout=25
+            )
         for domain, source, identity in robots:
             environment = {**os.environ, "ROS_DOMAIN_ID": str(domain)}
             environment.setdefault("PYTHONPYCACHEPREFIX", str(options.logs.resolve() / ".python-cache"))
@@ -124,17 +142,29 @@ def main(args=None):
                 match.write_text(yaml.safe_dump(source, sort_keys=False), encoding="utf-8")
                 source = match
             command = [
-                "ros2", "launch", "bitbots_macao_match", "macao_match.launch.py",
-                f"match_config:={source}", f"host:={options.host}", f"port:={options.port}",
-                f"vision_mode:={options.vision_mode}", "localization:=true", "path_planning:=true",
-                "behavior:=true", "kick:=true", f"teamcom:={str(options.teamcom).lower()}",
-                f"startup_socket_timeout:={options.startup_socket_timeout}", f"socket_timeout:={options.socket_timeout}",
+                "ros2",
+                "launch",
+                "bitbots_macao_match",
+                "macao_match.launch.py",
+                f"match_config:={source}",
+                f"host:={options.host}",
+                f"port:={options.port}",
+                f"vision_mode:={options.vision_mode}",
+                "localization:=true",
+                "path_planning:=true",
+                f"server_protocol:={options.server_protocol}",
+                "behavior:=true",
+                "kick:=true",
+                f"teamcom:={str(options.teamcom).lower()}",
+                f"startup_socket_timeout:={options.startup_socket_timeout}",
+                f"socket_timeout:={options.socket_timeout}",
                 f"startup_hold_timeout:={options.startup_hold_timeout}",
             ]
             if options.vision_mode == "symbolic":
                 command.append("publish_sparse_line_cloud:=true")
-            process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
-                                       start_new_session=True)
+            process = subprocess.Popen(
+                command, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+            )
             processes.append(process)
             print(f"Started {identity.team} #{identity.player} in domain {domain}: {log.name}", flush=True)
         while True:

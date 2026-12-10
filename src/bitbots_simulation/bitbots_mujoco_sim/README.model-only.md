@@ -127,10 +127,47 @@ Set-play stopping and local sit-out penalties remain separate facts.
 The result intentionally is not a complete `GameState` message. The baseline
 wire does not supply the game half, remaining phase/action clocks, a full player
 roster, penalty reasons, cards, or a team message budget. These fields are not
-invented. The decoder is not yet connected to the match behavior launch: the
-existing full-match entry still selects the legacy server contract. Completing
-that migration requires an explicit native-state consumer and an audited policy
-for consumers that require information absent from this protocol.
+invented. With `server_protocol:=model-only`, the adapter publishes a dedicated
+`rcss/native_game_state` JSON envelope consumed by the behavior and localization
+game-status capsule. It does not publish an incomplete full `GameState`.
+Unsupported clock getters fail explicitly. Consumers use native play modes for
+open-play/penalty-shoot behavior; the match half remains unavailable. Invalid or
+stale updates stop the adapter and consumer; valid input can recover.
+
+Native team communication explicitly uses the local sit-out flag and wall-clock
+freshness. The simulator has no GameController message-budget contract, so this
+mode applies the existing configured UDP send rate, message-size and lifetime
+limits without synthesizing a budget. The legacy budget gate remains selected
+for the legacy protocol. This mode must not be used as a real-robot competition
+budget policy.
+
+The local runner selects the baseline CLI and native robot model explicitly:
+
+```sh
+pixi run -e default macao --server-protocol model-only --players 3
+```
+
+Wait for all clients to connect and place, then use the baseline viewer's kickoff
+key to enter Ready. The runner does not pass the old server's team registration,
+automatic kickoff or RGB-D flags to this baseline. Headless automatic kickoff is
+not implemented; incompatible requests fail before launching any process.
+The default protocol remains legacy for existing commands.
+
+An isolated real TCP/DDS smoke check is also available. Start only the native
+server on a dedicated local agent port, then run the helper below in Pixi. It
+registers two test robots and commands a simulated head joint; do not run it
+against a shared match. It records a JSON result and child logs under `log/`.
+
+```sh
+pixi run -e default python \
+  src/bitbots_simulation/bitbots_macao_match/test/check_model_only_ros_network.py \
+  . ISOLATED_LOCAL_AGENT_PORT
+```
+
+This checks real joint/IMU/clock messages, DDS publication of decoded native
+GS/Pen, and a ROS command returning as observed joint movement. It keeps the
+server in Initial and does not claim Ready, PlayOn, standing, walking, kicking,
+UDP teammate exchange or complete-match acceptance.
 
 Run the pure contract checks in the Linux Pixi workspace with the paired server
 source on the Python import path:

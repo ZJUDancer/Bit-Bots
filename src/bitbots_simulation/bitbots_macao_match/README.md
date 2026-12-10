@@ -4,6 +4,12 @@ For installation and the local match command, see the [quick start](../../../REA
 
 ## Validation scope
 
+The historical match results below refer to the legacy Macau server contract.
+They are not acceptance results for `server_protocol:=model-only`. For the native
+protocol, consumer wiring, limitations and its explicit launch command, see
+`../bitbots_mujoco_sim/README.model-only.md`. Native standing, walking, kicking and
+a complete match still require runtime acceptance.
+
 - The symbolic 3v3 reached READY, SET, and PLAYING with six native PiPlus clients. The viewer was closed and a new roster joined using the same domains.
 - Ball-out tests covered a walking and a kicking PiPlus in the same match. The referee stop interrupted the kick and both robots stayed upright through play resumption.
 - The 5v5 roster and teammate exchange have been exercised. A full match through both halves is pending.

@@ -96,14 +96,15 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
         "--field",
         field,
         "--rules",
-        rules,
-        "--teams",
-        *teams,
-        "--manual-kickoff" if options.render else "--auto-kickoff",
+        "ssim26" if options.server_protocol == "model-only" else rules,
         "--sequential",
         "--sync",
         "--render" if options.render else "--no-render",
     ]
+    if options.server_protocol == "model-only":
+        server_command.extend(("--level", "foundation" if options.players == 3 else "advanced"))
+    else:
+        server_command.extend(("--teams", *teams, "--manual-kickoff" if options.render else "--auto-kickoff"))
     if options.vision_mode == "rgbd":
         server_command.append("--rgbd")
         if options.rgbd_resolution:
@@ -118,12 +119,14 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
         "127.0.0.1",
         "--port",
         str(agent_port),
-        "--teamcom",
+        "--server-protocol",
+        options.server_protocol,
         "--vision-mode",
         options.vision_mode,
         "--logs",
         str(log_dir),
     ]
+    client_command.append("--teamcom")
 
     server = clients = None
     active_players = set()
@@ -168,6 +171,13 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
                     active = AGENT_ACTIVE.search(line)
                     if active and active.groups() in expected_players:
                         active_players.add(active.groups())
+                        if options.server_protocol == "model-only" and active_players == expected_players:
+                            deadline = None
+                            print(
+                                "All native clients connected. Wait for placement, then press K in the viewer "
+                                "to enter Ready. Native team communication uses penalty/freshness gating.",
+                                flush=True,
+                            )
                     if line.startswith("[INFO] Opening POSITIONING:"):
                         print("All players placed and walking to their kickoff positions.", flush=True)
                         deadline = None
@@ -198,15 +208,35 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
 
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--players", type=int, choices=MATCH_FIELDS, default=3, help="Players per team: 3 on HSL Small or 5 on HSL Middle")
+    parser.add_argument(
+        "--players",
+        type=int,
+        choices=MATCH_FIELDS,
+        default=3,
+        help="Players per team: 3 on HSL Small or 5 on HSL Middle",
+    )
     parser.add_argument("--server", type=Path, help="Executable from the paired server checkout")
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
+    parser.add_argument(
+        "--server-protocol",
+        choices=("legacy", "model-only"),
+        default="legacy",
+        help="Select the paired server CLI and game-state contract explicitly",
+    )
     parser.add_argument("--rgbd-resolution", help="Optional camera size such as 320x180, for RGB-D only")
     parser.add_argument("--render", action=argparse.BooleanOptionalAction, default=True, help="Show the MuJoCo viewer")
-    parser.add_argument("--detailed-view", action="store_true", help="Use the larger viewer with shadows and reflections")
+    parser.add_argument(
+        "--detailed-view", action="store_true", help="Use the larger viewer with shadows and reflections"
+    )
     parser.add_argument("--logs", type=Path, default=Path("log/macao"), help="Directory for timestamped run logs")
     parser.add_argument("--startup-timeout", type=int, default=180, help="Seconds to wait for both teams to place")
     options = parser.parse_args(args)
+    if options.server_protocol == "model-only" and options.vision_mode == "rgbd":
+        parser.error("The model-only server does not expose an RGB-D pipeline")
+    if options.server_protocol == "model-only" and not options.render:
+        parser.error(
+            "Model-only local matches currently require viewer K for kickoff; no automatic kickoff is fabricated"
+        )
     if options.startup_timeout <= 0:
         parser.error("--startup-timeout must be positive")
     if options.rgbd_resolution and options.vision_mode != "rgbd":
