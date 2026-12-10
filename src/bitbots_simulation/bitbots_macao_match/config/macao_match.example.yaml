@@ -17,8 +17,8 @@ identity:
   rival_goalie_color: null
 # An existing parameter_blackboard/config/fields directory matching the server.
 fieldname: null
-# Optional RGB-D ball projection override in metres. Omit for the HSL Middle ball.
-# rgbd_ball_diameter: 0.18
+# Required in RGB-D mode: diameter in metres from the selected server ball XML.
+rgbd_ball_diameter: null
 role: null
 position_number: null
 # Jersey used by the simulator referee and the original Bit-Bots formation.

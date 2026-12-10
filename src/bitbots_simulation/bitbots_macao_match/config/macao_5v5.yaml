@@ -16,6 +16,7 @@ robots:
         rival_player_color: 1
         rival_goalie_color: 1
       fieldname: middle_division_2026
+      rgbd_ball_diameter: 0.1894
       goalkeeper: 1
       role: goalie
       position_number: 0
@@ -68,6 +69,7 @@ robots:
         rival_player_color: 0
         rival_goalie_color: 0
       fieldname: middle_division_2026
+      rgbd_ball_diameter: 0.1894
       goalkeeper: 1
       role: goalie
       position_number: 0

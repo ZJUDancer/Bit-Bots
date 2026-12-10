@@ -12,6 +12,7 @@ identity:
   rival_player_color: 0
   rival_goalie_color: 0
 fieldname: middle_division_2026
+rgbd_ball_diameter: 0.1894
 role: offense
 position_number: 0
 initial_pose: [-2.0, 0.0, 0.0]

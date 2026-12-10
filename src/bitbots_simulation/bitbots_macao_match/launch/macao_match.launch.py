@@ -111,7 +111,7 @@ def compose(context):
         include("bitbots_robot_filter", "robot_filter.launch", sim="true"),
     ]
     if rgbd:
-        ball_diameter = config.get("rgbd_ball_diameter", 0.18)  # HSL Middle: diameter of the server's size 3 ball.
+        ball_diameter = config.get("rgbd_ball_diameter")
         if (
             isinstance(ball_diameter, bool)
             or not isinstance(ball_diameter, (float, int))

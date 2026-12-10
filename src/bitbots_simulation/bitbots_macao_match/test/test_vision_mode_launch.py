@@ -14,7 +14,8 @@ def test_vision_mode_selects_one_producer(mode, monkeypatch):
     from launch.launch_description_sources import AnyLaunchDescriptionSource
     from launch_ros.actions import Node
 
-    share = Path(get_package_share_directory("bitbots_macao_match"))
+    # Exercise this checkout's launch and configuration, not a stale install overlay.
+    share = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location("macao_match_launch", share / "launch/macao_match.launch.py")
     match = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(match)
@@ -43,7 +44,7 @@ def test_vision_mode_selects_one_producer(mode, monkeypatch):
     assert ("bitbots_vision" in includes) == rgbd
     assert ("bitbots_ipm" in includes) == rgbd
     if rgbd:
-        assert includes["bitbots_ipm"][1]["ball_diameter"] == "0.18"
+        assert includes["bitbots_ipm"][1]["ball_diameter"] == "0.1894"
     filename, arguments = includes["bitbots_macao_vision"]
     assert arguments["enable_rgbd"] == str(rgbd).lower()
     assert arguments["balance_on_game_stop"] == "true"

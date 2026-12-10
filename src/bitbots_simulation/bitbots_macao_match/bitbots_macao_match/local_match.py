@@ -15,7 +15,7 @@ from ament_index_python.packages import PackageNotFoundError, get_package_share_
 
 from bitbots_macao_match.team import load_robots
 
-MATCH_FIELDS = {3: ("HSL Small", "hsl_s_26", "mf_26"), 5: ("HSL Middle", "hsl_m_26", "ma_26")}
+MATCH_FIELDS = {3: ("HSL Small", "hsl_s_26", "sf_26"), 5: ("HSL Middle", "hsl_m_26", "ma_26")}
 AGENT_ACTIVE = re.compile(r"Agent (\S+) #(\d+) @ .* activated\.")
 VIEWER_REMOVED = "[INFO] Monitor <rcsssmj.monitor.mujoco_monitor.MujocoMonitor object"
 
@@ -97,9 +97,6 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
         field,
         "--rules",
         rules,
-        "--teams",
-        *teams,
-        "--manual-kickoff" if options.render else "--auto-kickoff",
         "--sequential",
         "--sync",
         "--render" if options.render else "--no-render",
@@ -168,15 +165,13 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
                     active = AGENT_ACTIVE.search(line)
                     if active and active.groups() in expected_players:
                         active_players.add(active.groups())
-                    if line.startswith("[INFO] Opening POSITIONING:"):
-                        print("All players placed and walking to their kickoff positions.", flush=True)
-                        deadline = None
-                    if line.startswith("[INFO] Opening READY:"):
-                        if options.render:
-                            print("Both teams are READY. Press K in the MuJoCo window to kick off.", flush=True)
-                        else:
-                            print("All players placed. READY started.", flush=True)
-                        deadline = None
+                        if active_players == expected_players:
+                            print(
+                                "All clients connected. Wait for their placement feedback, then press K "
+                                "(left) or J (right) in the canonical server viewer to start kickoff.",
+                                flush=True,
+                            )
+                            deadline = None
                 if stopping:
                     break
                 if server.poll() is not None:
@@ -198,15 +193,25 @@ def launch_match(options, server_executable, roster, teams, expected_players, lo
 
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--players", type=int, choices=MATCH_FIELDS, default=3, help="Players per team: 3 on HSL Small or 5 on HSL Middle")
+    parser.add_argument(
+        "--players",
+        type=int,
+        choices=MATCH_FIELDS,
+        default=3,
+        help="Players per team: 3 on HSL Small or 5 on HSL Middle",
+    )
     parser.add_argument("--server", type=Path, help="Executable from the paired server checkout")
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
     parser.add_argument("--rgbd-resolution", help="Optional camera size such as 320x180, for RGB-D only")
     parser.add_argument("--render", action=argparse.BooleanOptionalAction, default=True, help="Show the MuJoCo viewer")
-    parser.add_argument("--detailed-view", action="store_true", help="Use the larger viewer with shadows and reflections")
+    parser.add_argument(
+        "--detailed-view", action="store_true", help="Use the larger viewer with shadows and reflections"
+    )
     parser.add_argument("--logs", type=Path, default=Path("log/macao"), help="Directory for timestamped run logs")
     parser.add_argument("--startup-timeout", type=int, default=180, help="Seconds to wait for both teams to place")
     options = parser.parse_args(args)
+    if not options.render:
+        parser.error("Canonical Macao has no --auto-kickoff; use the viewer referee controls for local matches")
     if options.startup_timeout <= 0:
         parser.error("--startup-timeout must be positive")
     if options.rgbd_resolution and options.vision_mode != "rgbd":
