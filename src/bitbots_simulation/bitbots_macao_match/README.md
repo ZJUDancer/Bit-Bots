@@ -5,6 +5,12 @@
 > server. They have not been re-established on the canonical-server/native-model
 > pair, and must not be used as its match-acceptance evidence.
 
+The current pair has now passed a short native Small 4v4 RGB-D integration run:
+all players reached Playing, and real perception, localization, HCM and kick
+motor-goal traffic was observed. See the canonical pairing document for the
+recorded scope. This supersedes the earlier missing-package startup limitation;
+it does not establish a complete match or goal-scoring performance.
+
 For installation and the local match command, see the [quick start](../../../README.md#澳门赛仿真快速开始).
 
 ## Validation scope

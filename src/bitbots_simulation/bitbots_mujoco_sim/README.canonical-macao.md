@@ -7,6 +7,11 @@ mode are not part of this branch.
 
 ## Contract
 
+The match target is Small Foundation with four players per team. The local
+runner defaults to `config/macao_4v4.yaml`; the smaller roster is diagnostic.
+The canonical server already supplies the matching player limit, field and ball.
+No server-rule change is needed to run this roster.
+
 - Register `PiPlus`. Use native joint sensor/motor names, with existing ROS joint
   names and units unchanged. There is no old/new model auto-detection.
 - Beam only in Initial. Canonical GS serializes HOME then AWAY; the initial
@@ -50,18 +55,38 @@ environment and a separate server runtime; the client dependency lock was unchan
 
 - The complete server suite passed: 146 passed, 7 skipped. The skipped optional
   graphics checks are not counted as renderer acceptance.
-- The focused client checks passed: 95 tests covering native model dynamics,
-  optical TF, motor feedback, full GS conversion and roster/ball contracts.
-- The affected simulation, vision-adapter and match packages built successfully
-  with the repository Pixi build task.
+- The focused client checks passed: 104 tests covering native model dynamics,
+  optical TF, motor feedback, full GS conversion, Small roster/ball contracts,
+  four-player formation and launch composition.
+- The repository Pixi build task built the native motion, perception and match
+  dependency closure successfully (49 packages). The paired adaptation packages
+  were then rebuilt from this branch's sources.
 - The opt-in TCP check passed for both teams and received actual rendered frames.
 - `test/check_canonical_ros_network.py` passed at native camera resolution,
   receiving real RGB, valid metric depth, CameraInfo, joint/IMU feedback, clocks
   and full GameState over TCP and DDS. Head commands changed measured feedback.
   The helper can use `--resolution` for a smaller diagnostic image.
-- The two additional launch-composition checks could not complete in this
-  partial install: native `bitbots_odometry` and other full-stack package shares
-  were unavailable. A complete launch and multiplayer policy run remain pending.
+- The previously unavailable launch-composition checks now pass after building
+  the native package closure.
+- A real HCM/ONNX stand-walk-stop probe passed against unchanged canonical Small
+  physics. It ran for 30 simulation seconds, walked approximately 0.74 metres,
+  and stayed below approximately eight degrees of tilt throughout the probe.
+- An eight-client Small 4v4 RGB-D run reached Initial, Ready, Set and Playing in
+  every domain. All clients received images and produced real image detections,
+  line clouds, localization estimates and HCM commands. Four clients produced
+  kick-policy motor goals. No client exited during observation; maximum observed
+  tilt stayed below 24 degrees. This used a reduced camera resolution for the
+  multiplayer diagnostic; native resolution was checked separately above.
+
+The multiplayer probe is a short integration run, not a complete two-half match,
+localization-accuracy evaluation, goal-scoring test or kick-success benchmark.
+The presence of kick motor goals does not establish ball contact.
+
+The archived Windows export initially lost executable permissions and retained
+CRLF shebangs. Restore Git executable modes and LF script headers when transferring
+such an archive, then rebuild the affected native package. These were environment
+repairs, not changes to the robot, policy or team-communication implementation.
+The normal installation path is a Linux Git checkout.
 
 The network helper commands the head while following measured body-joint angles;
 it deliberately does not run HCM or a balance policy. It records each depth frame
@@ -80,6 +105,16 @@ pixi run -e default python \
 
 The script starts its own simulator and test clients and cleans up its processes.
 It writes frame statistics, images and process logs under the client's `log/`.
+
+The native stand/walk/stop probe is `test/check_canonical_policy.py`; supply the
+server checkout, its Python executable and a log directory. Use an unused explicit
+ROS domain and the same Cyclone DDS environment as the local match runner.
+
+The finite headless Small 4v4 check is
+`../bitbots_macao_match/test/check_canonical_match.py`; supply the client checkout,
+server checkout and server Python executable. It checks domains before starting
+the existing roster, and requests kickoff through the server's existing monitor
+protocol. It does not add an automatic-kickoff implementation to the server.
 
 ## Questions that require team coordination
 
