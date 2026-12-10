@@ -10,19 +10,21 @@ Use [Run the adapter by itself](#run-the-adapter-by-itself) to inspect the conne
 
 ## Start the server
 
-Use `dancer-rcssservermj` branch `fix/HSL_features_Macao` at commit `ded2a03`.
+The default adapter contract is `BitBotsPiPlus` on the model-only server.
+See [the migration and validation boundary](README.model-only.md) before using a full match launcher.
+The older integration server requires the explicit `server_model:=PiPlus` option.
 Use its own Python 3.11 or newer environment in the **server repository root**.
-The adapter consumes the PiPlus `HJ`, `quat`, `GYR`, and `ACC` motion perceptions.
+The adapter consumes `HJ`, `quat`, `GYR`, and `ACC` motion perceptions.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[ogl]'
 ```
 
-Start Middle Foundation in real-time mode so ROS tools can observe the data.
+Choose a field and level supported by that server, using its own rule book.
 
 ```sh
-.venv/bin/rcssservermj --rules mf_26 --sequential --realtime --no-render
+.venv/bin/rcssservermj --rules ssim26 --field hsl_s_26 --level foundation --sequential --sync --realtime --no-render
 ```
 
 ## Start the ROS router
@@ -50,7 +52,7 @@ pixi run -e default build --packages-up-to bitbots_mujoco_sim
 pixi run -e default ros2 launch bitbots_mujoco_sim rcssservermj.launch
 ```
 
-The launch file exposes `host`, `port`, `team`, `player_number`, and `publish_clock`.
+The launch file exposes `host`, `port`, `team`, `player_number`, `server_model`, and `publish_clock`.
 Use `arg:=value` to match the server and roster. Keep a single clock publisher per ROS domain.
 Consumers that need the server clock should run with `use_sim_time:=true`.
 Keep the adapter as the only simulator providing motion topics in that domain.
@@ -96,13 +98,14 @@ to see the robot. Start the integrated launch in the **Bit-Bots repository root*
 `ROS_DOMAIN_ID`.
 
 ```sh
-pixi run -e default ros2 launch bitbots_mujoco_sim rcssservermj_policy.launch.py
+pixi run -e default ros2 launch bitbots_mujoco_sim rcssservermj_policy.launch.py \
+  'initial_beam:=[-2.0,1.0,-90.0]'
 ```
 
 This launch starts the adapter, the animation server, the native HCM, and the original walking
 and get-up policy nodes. The walking policy uses the existing CPU configuration.
 It reads `joint_states` and `imu/data`, then publishes `walking_motor_goals` for HCM to arbitrate.
-The adapter holds the first measured PiPlus pose while HCM starts, then hands the joints over
+When placement is configured, the adapter waits for post-placement feedback and holds that pose while HCM starts, then hands the joints over
 on the first valid `joint_command`. If you change the server's agent port, pass `port:=...`.
 Keep one launch instance per ROS domain. The adapter publishes `/clock` for the motion nodes.
 
@@ -112,7 +115,7 @@ Verify that the walking policy has taken over by waiting for a goal in a separat
 pixi run -e default ros2 topic echo /walking_motor_goals --once
 ```
 
-The robot should settle into a standing posture without a velocity publisher. To test low-speed
+Standing and walking on this server still require runtime acceptance; the interface tests do not prove balance. To test low-speed
 forward walking, publish continuously from the same ROS domain.
 
 ```sh
@@ -160,11 +163,10 @@ previously commanded motors, and continues acknowledging frames. A rejected conn
 server response timeout stops the node with a diagnostic. A sustained run of unusable
 feedback also stops the node once `socket_timeout` elapses.
 
-The [PiPlus mapping](bitbots_mujoco_sim/rcssservermj_piplus.py) names each server sensor,
-actuator, and sign in the native joint convention. The server model has an extra waist
-actuator. The adapter holds it neutral while active position targets are present.
-The `waist_kp` and `waist_kd` ROS parameters are simulation gains. The node source
-declares these and the `command_timeout`, `socket_timeout`, and `imu_frame` parameters.
+The [PiPlus mapping](bitbots_mujoco_sim/rcssservermj_piplus.py) names each server sensor
+and actuator in the native joint convention. Select the contract explicitly; neither
+supported adapter contract introduces a waist actuator. The node source declares
+the `command_timeout`, `socket_timeout`, and `imu_frame` parameters.
 Use `ros2 run bitbots_mujoco_sim rcssservermj_motion --ros-args -p name:=value` to
 override node parameters that are outside the launch file.
 

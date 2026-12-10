@@ -1,0 +1,107 @@
+# Model-only server migration: motion boundary
+
+This is the first migration stage, not full-match acceptance. It changes the
+motion bridge and Initial placement. Match-state conversion, launch orchestration,
+localization accuracy and motion-policy acceptance remain separate stages.
+
+## Explicit server contracts
+
+| Selection | Purpose | Motion wire names | Placement |
+| --- | --- | --- | --- |
+| `server_model:=BitBotsPiPlus` | Model-only server; default for the motion launch files | Model-native sensor and actuator names | `GS.pm=Initial`; team-relative pose; server mirrors the right team |
+| `server_model:=PiPlus` | Older customized integration server only | Legacy sensor and actuator names | Older `GS.s/TI.side` convention |
+
+The model-only server still contains its original PiPlus resource. Selecting that
+resource does not make it equivalent to the old customized integration model.
+Do not use the legacy option to bypass a mismatch on the new server.
+
+No automatic model detection or fallback is performed. A mismatched sensor set
+is rejected. RGB-D is rejected before connecting when the model-only contract is
+selected. The legacy RGB-D implementation remains available explicitly.
+
+The existing full-match launch explicitly retains the legacy selection because
+its GS conversion has not yet migrated. `pixi run macao` is therefore **not** a
+validated entry point for the model-only server at this stage.
+
+## Startup ownership and placement
+
+Each robot retains one agent TCP connection. Raw perceptions, motion feedback,
+clock publication and commands share it. High-level ROS interfaces are unchanged.
+
+Placement resets joint positions. The pre-placement sample cannot be used as a
+post-placement position target. The bridge now sends placement and synchronization
+in one reply, discards that pre-placement sample, and waits for a fresh sample
+before publishing feedback or enabling startup pose hold.
+
+On the model-only server, startup hold requires an explicit `initial_beam`.
+The model's spawn reference coordinates are not assumed to be a safe reset pose.
+The adapter-only launch can inspect feedback without enabling startup hold.
+The policy launch requires the caller to supply an Initial placement appropriate
+for the match. Placement is never repeated during live play.
+
+Do not change joint axes, signs, gains, model references or physical timestep to
+compensate for a wire-name or startup-order error. Those require separate evidence.
+
+## Validation
+
+Use the repository Pixi environment and tasks. Build the ROS messages and adapter
+before running the ROS tests. The following focused tests cover pure protocol,
+motor command expiration and native model boundaries:
+
+```sh
+pixi run -e default python -m pytest -q \
+  src/bitbots_simulation/bitbots_mujoco_sim/test/test_rcssservermj_motion.py \
+  src/bitbots_simulation/bitbots_mujoco_sim/test/test_piplus_model_contract.py
+```
+
+Set `MACAO_SERVER_MODEL` to the selected server's robot XML to enable actual
+model checks. Otherwise those checks explicitly skip. Mass, inertia, joint axes,
+limits and collision geometry remain strict comparisons with the native model.
+Exported visual mesh centres/bounds are not collision geometry. RGB-D camera checks
+are separate and explicitly skip when the selected model has no such camera.
+Symbolic camera FK checks continue to run independently.
+
+For an isolated running model-only server, set `MACAO_TEST_AGENT_ENDPOINT` to
+its agent host and port, then run:
+
+```sh
+pixi run -e default python -m pytest -q \
+  src/bitbots_simulation/bitbots_mujoco_sim/test/test_model_only_server_tcp.py
+```
+
+This registers simulated robots, checks placement and sends joint commands.
+Do not point it at a shared match. Ground-truth torso position is inspected only
+inside the test to verify left/right placement, never fed into robot localization.
+
+After building the ROS packages, also run:
+
+```sh
+pixi run -e default python -m pytest -q \
+  src/bitbots_simulation/bitbots_mujoco_sim/test/test_rcssservermj_ros_feedback.py
+```
+
+That suite includes a startup exchange test: one reply per perception, placement
+sent once, no publication of the stale pose, and hold initialized from fresh data.
+It also checks incompatible startup configurations fail before a TCP connection.
+
+Passing these checks does not prove standing, walking, kicking, complete GS/Pen
+conversion, team communication, GUI performance or a full autonomous match.
+Record missing prerequisites and failed commands rather than counting unrun ROS
+tests as passed. Detailed reproduction and validation outcomes belong in the Git
+commit bodies so they remain tied to the tested source revisions.
+
+## Migration-stage outcome
+
+The focused motion/model/live-TCP/symbolic-mapping run passed. A separate pure
+regression run for the legacy game-state converter, roster/network configuration
+and vision interop also passed. The latter disabled automatic pytest plugin loading
+only for the named pure tests: ROS launch discovery otherwise imports unrelated
+ROS test modules before collecting them. This does not count as a ROS test run.
+
+The isolated ROS build failed at compiler discovery because the locked GCC
+package was unavailable. The ROS feedback suite was attempted and failed on the
+missing generated `bitbots_msgs` import before executing node behavior. Those
+tests, including the new startup-exchange regression, are **not validated**.
+Do not merge this stage as full ROS or match acceptance until a normal Pixi build
+and the ROS suite succeed. No fake message classes or system-compiler overrides
+were added to make that prerequisite appear satisfied.
