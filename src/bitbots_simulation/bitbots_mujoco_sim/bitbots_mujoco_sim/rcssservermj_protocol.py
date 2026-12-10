@@ -73,12 +73,21 @@ def initial_beam_message(packet: str, pose: list[float], *, team: str | None = N
     x, y, yaw = pose
     if team is not None and y:
         teams = [
-            node for node in games[0][1:]
+            node
+            for node in games[0][1:]
             if isinstance(node, list) and node and node[0] == "TI" and _field(node, "n") == [team]
         ]
         if len(teams) != 1:
             raise ProtocolError(f"Initial placement needs one server team record for {team!r}")
-        side = _field(teams[0], "side")
+        # Canonical Macao GS serializes HOME then AWAY, and initializes HOME
+        # on the left. No side field is transmitted. Only support the known
+        # first-half opening mapping, not an inferred half-time side change.
+        if _field(games[0], "gp") != ["first_half"]:
+            raise ProtocolError("Canonical initial placement needs first_half; side changes are not on the wire")
+        records = [node for node in games[0][1:] if isinstance(node, list) and node and node[0] == "TI"]
+        if len(records) != 2:
+            raise ProtocolError("Canonical initial placement needs HOME and AWAY team records")
+        side = ["left" if records.index(teams[0]) == 0 else "right"]
         if side == ["right"]:
             y = -y
         elif side != ["left"]:
@@ -194,8 +203,22 @@ def parse_rgbd(payload: bytes) -> RgbdFrame:
         raise ProtocolError("truncated RGB-D header")
     # RGB-D v1 header is little-endian. The four-byte outer TCP length is big-endian.
     (
-        magic, version, flags, header_size, timestamp, frame_id, width, height,
-        fx, fy, cx, cy, scale, rgb_size, depth_size, name_size,
+        magic,
+        version,
+        flags,
+        header_size,
+        timestamp,
+        frame_id,
+        width,
+        height,
+        fx,
+        fy,
+        cx,
+        cy,
+        scale,
+        rgb_size,
+        depth_size,
+        name_size,
     ) = _RGBD_HEADER.unpack_from(payload)
     if (magic, version, flags) != (RGBD_MAGIC, 1, 3):
         raise ProtocolError("expected RGB-D v1 with RGB8 and depth")
@@ -213,7 +236,7 @@ def parse_rgbd(payload: bytes) -> RgbdFrame:
     if time_ns >= 2**31 * 10**9:
         raise ProtocolError("RGB-D capture time is outside the ROS timestamp range")
     try:
-        name = payload[_RGBD_HEADER.size:header_size].decode("ascii")
+        name = payload[_RGBD_HEADER.size : header_size].decode("ascii")
     except UnicodeDecodeError as exc:
         raise ProtocolError("invalid RGB-D camera name") from exc
     depth_offset = header_size + rgb_size

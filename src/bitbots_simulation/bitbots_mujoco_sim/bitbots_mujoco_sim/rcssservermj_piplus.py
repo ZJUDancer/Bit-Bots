@@ -17,54 +17,58 @@ class JointMapping:
     actuator: str
 
 
-# The server uses the native MJCF axes and absolute qpos values.
-JOINTS = (
-    JointMapping("head_yaw_joint", "q_hj1", "he1"),
-    JointMapping("head_pitch_joint", "q_hj2", "he2"),
-    JointMapping("r_shoulder_pitch_joint", "q_raj1", "rae1"),
-    JointMapping("r_shoulder_roll_joint", "q_raj2", "rae2"),
-    JointMapping("r_upper_arm_joint", "q_raj3", "rae3"),
-    JointMapping("r_elbow_joint", "q_raj4", "rae4"),
-    JointMapping("l_shoulder_pitch_joint", "q_laj1", "lae1"),
-    JointMapping("l_shoulder_roll_joint", "q_laj2", "lae2"),
-    JointMapping("l_upper_arm_joint", "q_laj3", "lae3"),
-    JointMapping("l_elbow_joint", "q_laj4", "lae4"),
-    JointMapping("r_hip_pitch_joint", "q_rlj1", "rle1"),
-    JointMapping("r_hip_roll_joint", "q_rlj2", "rle2"),
-    JointMapping("r_thigh_joint", "q_rlj3", "rle3"),
-    JointMapping("r_calf_joint", "q_rlj4", "rle4"),
-    JointMapping("r_ankle_pitch_joint", "q_rlj5", "rle5"),
-    JointMapping("r_ankle_roll_joint", "q_rlj6", "rle6"),
-    JointMapping("l_hip_pitch_joint", "q_llj1", "lle1"),
-    JointMapping("l_hip_roll_joint", "q_llj2", "lle2"),
-    JointMapping("l_thigh_joint", "q_llj3", "lle3"),
-    JointMapping("l_calf_joint", "q_llj4", "lle4"),
-    JointMapping("l_ankle_pitch_joint", "q_llj5", "lle5"),
-    JointMapping("l_ankle_roll_joint", "q_llj6", "lle6"),
+# One canonical PiPlus model, using Bit-Bots native joint coordinates.
+JOINTS = tuple(
+    JointMapping(name + "_joint", "q_" + name, name)
+    for name in (
+        "head_yaw",
+        "head_pitch",
+        "r_shoulder_pitch",
+        "r_shoulder_roll",
+        "r_upper_arm",
+        "r_elbow",
+        "l_shoulder_pitch",
+        "l_shoulder_roll",
+        "l_upper_arm",
+        "l_elbow",
+        "r_hip_pitch",
+        "r_hip_roll",
+        "r_thigh",
+        "r_calf",
+        "r_ankle_pitch",
+        "r_ankle_roll",
+        "l_hip_pitch",
+        "l_hip_roll",
+        "l_thigh",
+        "l_calf",
+        "l_ankle_pitch",
+        "l_ankle_roll",
+    )
 )
-_BY_NAME = {joint.name: joint for joint in JOINTS}
-_EXPECTED_SENSORS = {joint.sensor for joint in JOINTS}
 
 
-def joint_feedback(frame: MotionPerception) -> tuple[list[float], list[float], list[float]]:
+def joint_feedback(
+    frame: MotionPerception, joints: Sequence[JointMapping] = JOINTS
+) -> tuple[list[float], list[float], list[float]]:
     """Return native joint positions, velocities, and available efforts in rad, rad/s, and Nm."""
-    missing = _EXPECTED_SENSORS - frame.joints.keys()
+    expected_sensors = {joint.sensor for joint in joints}
+    missing = expected_sensors - frame.joints.keys()
     if missing:
         raise ProtocolError(f"PiPlus joint feedback missing: {', '.join(sorted(missing))}")
-    unexpected = frame.joints.keys() - _EXPECTED_SENSORS
+    unexpected = frame.joints.keys() - expected_sensors
     if unexpected:
         raise ProtocolError(
             f"Unexpected PiPlus joint feedback: {', '.join(sorted(unexpected))}. Load the native Pi Plus model."
         )
     positions, velocities = [], []
-    for joint in JOINTS:
+    for joint in joints:
         position, velocity = frame.joints[joint.sensor]
         positions.append(math.radians(position))
         velocities.append(math.radians(velocity))
     # JointState requires every effort to match its joint by index, or an empty array.
     efforts = (
-        [frame.joint_efforts[joint.sensor] for joint in JOINTS]
-        if all(joint.sensor in frame.joint_efforts for joint in JOINTS)
+        [frame.joint_efforts[joint.sensor] for joint in joints]
+        if all(joint.sensor in frame.joint_efforts for joint in joints)
         else []
     )
     return positions, velocities, efforts
@@ -89,10 +93,12 @@ class MotorCommands:
         self,
         default_gains: Mapping[str, tuple[float, float]],
         timeout: float,
+        joints: Sequence[JointMapping] = JOINTS,
     ):
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("command_timeout must be a finite positive duration")
-        if _BY_NAME.keys() - default_gains.keys():
+        self._by_name = {joint.name: joint for joint in joints}
+        if self._by_name.keys() - default_gains.keys():
             raise ValueError("native MuJoCo model is missing default gains for PiPlus joints")
         self._default_gains = default_gains
         self._timeout = timeout
@@ -123,7 +129,7 @@ class MotorCommands:
         if self._received_command or self._startup_deadline is not None:
             return False
         self._startup_deadline = now + duration
-        self._targets = self._position_targets(tuple(_BY_NAME), positions, (), (), self._startup_deadline)
+        self._targets = self._position_targets(tuple(self._by_name), positions, (), (), self._startup_deadline)
         return True
 
     def startup_hold_expired(self, now: float) -> bool:
@@ -144,7 +150,7 @@ class MotorCommands:
 
         updates = {}
         for index, (name, position) in enumerate(zip(names, positions, strict=True)):
-            joint = _BY_NAME.get(name)
+            joint = self._by_name.get(name)
             if joint is None:
                 raise ValueError(f"unsupported PiPlus joint in command: {name!r}")
             if not math.isfinite(position):

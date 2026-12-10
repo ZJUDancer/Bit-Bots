@@ -23,7 +23,7 @@ def models():
     mujoco = pytest.importorskip("mujoco")
     server_path = os.environ.get("MACAO_SERVER_MODEL")
     if server_path is None:
-        pytest.skip("Set MACAO_SERVER_MODEL to the actual match server PiPlus robot.xml")
+        pytest.skip("Set MACAO_SERVER_MODEL to the paired canonical server PiPlus robot.xml")
     server = mujoco.MjModel.from_xml_path(server_path)
     native = mujoco.MjModel.from_xml_path(str(PACKAGE / "xml" / "pi_plus.xml"))
     return mujoco, server, native
@@ -98,14 +98,17 @@ def test_server_preserves_native_dynamics_and_protocol_joint_coordinates(models)
         "dof_damping",
         "dof_armature",
         "dof_frictionloss",
-        "geom_pos",
-        "geom_quat",
-        "geom_size",
         "geom_friction",
         "geom_contype",
         "geom_conaffinity",
     ):
         np.testing.assert_allclose(getattr(server, name), getattr(native, name), err_msg=name)
+    # The server uses exported/mirrored STL visuals. Their compiler-derived
+    # mesh centres and bounding boxes may differ without changing collisions.
+    # Compare the actual collision geometry, while keeping mass/inertia checks above.
+    collision = (server.geom_contype != 0) | (server.geom_conaffinity != 0)
+    for name in ("geom_pos", "geom_quat", "geom_size"):
+        np.testing.assert_allclose(getattr(server, name)[collision], getattr(native, name)[collision], err_msg=name)
     data = mujoco.MjData(server)
     mujoco.mj_forward(server, data)
     commands = MotorCommands({joint.name: (3.0, 0.2) for joint in JOINTS}, 0.25)
@@ -149,14 +152,6 @@ def test_camera_tf_matches_actual_server_with_joint_motion(models, scale):
     np.testing.assert_allclose(
         tf["dancer_camera_optical_frame"][:3, :3], data.site_xmat[camera].reshape(3, 3) @ optical_axes, atol=1e-7
     )
-    rgbd = server.camera("rgbd").id
-    np.testing.assert_allclose(server.cam_pos[rgbd], native.cam_pos[native.camera("head_camera").id], atol=1e-9)
-    np.testing.assert_allclose(data.site_xpos[camera], data.cam_xpos[rgbd], atol=1e-7)
-    np.testing.assert_allclose(
-        tf["dancer_camera_optical_frame"][:3, :3],
-        data.cam_xmat[rgbd].reshape(3, 3) @ np.diag([1, -1, -1]),
-        atol=1e-7,
-    )
     for joint in JOINTS:
         link = joint.name.removesuffix("_joint") + "_link"
         body = server.joint(joint.name).bodyid[0]
@@ -184,3 +179,23 @@ def test_simulation_uses_the_left_eye_offset():
 
     np.testing.assert_array_equal(position(simulation_eye), position(left_eye))
     assert position(simulation_eye)[1] > position(right_eye)[1]
+
+
+def test_rgbd_camera_contract_only_when_selected_server_provides_one(models):
+    mujoco, server, native = models
+    assert "rgbd" in {server.camera(index).name for index in range(server.ncam)}
+    data = mujoco.MjData(server)
+    mujoco.mj_forward(server, data)
+    camera = server.site("camera").id
+    optical_axes = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])
+    rgbd = server.camera("rgbd").id
+    native_rgbd = native.camera("head_camera").id
+    np.testing.assert_allclose(server.cam_intrinsic[rgbd], native.cam_intrinsic[native_rgbd], atol=1e-9)
+    np.testing.assert_array_equal(server.cam_resolution[rgbd], native.cam_resolution[native_rgbd])
+    np.testing.assert_allclose(server.cam_pos[rgbd], native.cam_pos[native.camera("head_camera").id], atol=1e-9)
+    np.testing.assert_allclose(data.site_xpos[camera], data.cam_xpos[rgbd], atol=1e-7)
+    np.testing.assert_allclose(
+        data.site_xmat[camera].reshape(3, 3) @ optical_axes,
+        data.cam_xmat[rgbd].reshape(3, 3) @ np.diag([1, -1, -1]),
+        atol=1e-7,
+    )
