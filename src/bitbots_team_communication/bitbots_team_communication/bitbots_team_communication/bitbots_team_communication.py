@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 
-import socket
 import struct
 import threading
-from typing import Optional
 
 import rclpy
 import transforms3d
 from ament_index_python.packages import get_package_share_directory
+from bitbots_msgs.msg import Strategy, TeamData
 from bitbots_tf_buffer import Buffer
 from bitbots_utils.utils import get_parameter_dict, get_parameters_from_other_node
 from builtin_interfaces.msg import Time as TimeMsg
@@ -24,14 +23,14 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from soccer_vision_3d_msgs.msg import Robot, RobotArray
-from std_msgs.msg import Float32, Header
+from std_msgs.msg import Float32, Header, String
 from tf2_geometry_msgs import PointStamped, PoseStamped
 from tf2_ros import TransformException
 
 import bitbots_team_communication.robocup_extension_pb2 as Proto  # noqa: N812
-from bitbots_msgs.msg import Strategy, TeamData
 from bitbots_team_communication.communication import SocketCommunication
 from bitbots_team_communication.converter.robocup_protocol_converter import RobocupProtocolConverter, TeamColor
+from bitbots_team_communication.native_state import NativeStateGate
 
 
 class TeamCommunication:
@@ -58,6 +57,14 @@ class TeamCommunication:
         self.always_publish_during_kick: bool = self.node.get_parameter("always_publish_during_kick").value
         self.lifetime: int = self.node.get_parameter("lifetime").value
         self.max_message_size: int = self.node.get_parameter("max_message_size").value
+        if not self.node.has_parameter("game_state_source"):
+            self.node.declare_parameter("game_state_source", "legacy")
+        self.game_state_source = self.node.get_parameter("game_state_source").value
+        if self.game_state_source not in {"legacy", "model-only"}:
+            raise ValueError("game_state_source must be legacy or model-only")
+        self.native_gate = NativeStateGate(float(self.lifetime))
+        if self.game_state_source == "model-only":
+            self.logger.info("Using native simulator penalty/freshness gate without a GameController message budget")
         self.avg_walking_speed: float = self.node.get_parameter("avg_walking_speed").value
 
         self.topics = get_parameter_dict(self.node, "topics")
@@ -82,7 +89,10 @@ class TeamCommunication:
         # Instead we manually implement a timer
         if self.node.get_parameter("use_sim_time").value:
             self.node.create_subscription(
-                Clock, "/clock", self.clock_cb, callback_group=MutuallyExclusiveCallbackGroup(),
+                Clock,
+                "/clock",
+                self.clock_cb,
+                callback_group=MutuallyExclusiveCallbackGroup(),
                 qos_profile=QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
             )
             self.next_send_time = self.node.get_clock().now() + Duration(seconds=1 / self.actual_rate)
@@ -133,24 +143,26 @@ class TeamCommunication:
             self.node.destroy_node()
 
     def set_state_defaults(self):
-        self.gamestate: Optional[GameState] = None
-        self.pose: Optional[PoseWithCovarianceStamped] = None
-        self.cmd_vel: Optional[Twist] = None
-        self.cmd_vel_time: Optional[TimeMsg] = None
-        self.ball: Optional[PointStamped] = None
+        self.gamestate: GameState | None = None
+        self.pose: PoseWithCovarianceStamped | None = None
+        self.cmd_vel: Twist | None = None
+        self.cmd_vel_time: TimeMsg | None = None
+        self.ball: PointStamped | None = None
         self.ball_velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)
         self.ball_covariance: list[double] = []
-        self.strategy: Optional[Strategy] = None
-        self.strategy_time: Optional[TimeMsg] = None
-        self.time_to_ball: Optional[float] = None
-        self.time_to_ball_time: Optional[TimeMsg] = None
-        self.seen_robots: Optional[RobotArray] = None
-        self.move_base_goal: Optional[PoseStamped] = None
+        self.strategy: Strategy | None = None
+        self.strategy_time: TimeMsg | None = None
+        self.time_to_ball: float | None = None
+        self.time_to_ball_time: TimeMsg | None = None
+        self.seen_robots: RobotArray | None = None
+        self.move_base_goal: PoseStamped | None = None
 
     def create_publishers(self):
         self.team_data_publisher = self.node.create_publisher(TeamData, self.topics["team_data_topic"], qos_profile=1)
 
     def create_subscribers(self):
+        if self.game_state_source == "model-only":
+            self.node.create_subscription(String, "rcss/native_game_state", self.native_state_cb, 1)
         self.node.create_subscription(
             GameState,
             self.topics["gamestate_topic"],
@@ -216,7 +228,15 @@ class TeamCommunication:
         )
 
     def gamestate_cb(self, msg: GameState):
+        if self.game_state_source == "model-only":
+            return
         self.gamestate = msg
+
+    def native_state_cb(self, msg: String):
+        try:
+            self.native_gate.update(msg.data)
+        except (ValueError, TypeError) as exc:
+            self.logger.warning(f"Rejected native communication state: {exc}", throttle_duration_sec=2.0)
 
     def pose_cb(self, msg: PoseWithCovarianceStamped):
         self.pose = msg
@@ -237,7 +257,7 @@ class TeamCommunication:
         self.move_base_goal = msg
 
     def robots_cb(self, msg: RobotArray):
-        def transform_to_map(robot_relative: Robot) -> Optional[Robot]:
+        def transform_to_map(robot_relative: Robot) -> Robot | None:
             # @TODO: check if this is not handled by the transform itself
             robot_pose = PoseStamped(header=msg.header, pose=robot_relative.bb.center)
             try:
@@ -275,7 +295,7 @@ class TeamCommunication:
         while not stopping.is_set() and rclpy.ok():
             try:
                 message = self.socket_communication.receive_message()
-            except (struct.error, socket.timeout):
+            except (TimeoutError, struct.error):
                 continue
 
             if message and not stopping.is_set() and rclpy.ok():
@@ -306,10 +326,14 @@ class TeamCommunication:
         now = self.get_current_time()
         msg = self.create_empty_message(now)
 
-        def is_still_valid(time: Optional[TimeMsg]) -> bool:
+        def is_still_valid(time: TimeMsg | None) -> bool:
             return time is not None and 0 <= (now - Time.from_msg(time)).nanoseconds < self.lifetime * 1e9
 
         message = self.protocol_converter.convert_to_message(self, msg, is_still_valid)
+        if self.game_state_source == "model-only":
+            # Sending is already gated by the real local penalty and wall-clock
+            # freshness. Populate only this known fact, never a fake GameState.
+            message.state = Proto.UNPENALISED
         proto_msg = message.SerializeToString()
         message_size = len(proto_msg)
         if message_size > self.max_message_size:
@@ -344,6 +368,8 @@ class TeamCommunication:
         return is_own_message or is_message_from_oposite_team
 
     def is_robot_allowed_to_send_message(self) -> bool:
+        if self.game_state_source == "model-only":
+            return self.native_gate.allowed()
         return self.gamestate is not None and not self.gamestate.penalized and not self.gamestate.message_budget < 40
 
     def get_current_time(self) -> Time:

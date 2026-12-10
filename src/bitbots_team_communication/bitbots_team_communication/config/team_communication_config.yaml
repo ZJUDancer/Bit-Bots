@@ -29,6 +29,8 @@ team_comm:
 
     # lifetime of data [s]
     lifetime: 1
+    # model-only explicitly uses native penalty/freshness gating, without inventing a budget.
+    game_state_source: legacy
 
     # Maximum allowed serialized message size in bytes
     max_message_size: 512
