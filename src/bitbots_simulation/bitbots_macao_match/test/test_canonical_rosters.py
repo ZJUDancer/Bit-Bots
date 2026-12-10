@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 
-@pytest.mark.parametrize("size,ball,division", [(3, 2, 0), (5, 3, 1)])
+@pytest.mark.parametrize("size,ball,division", [(3, 2, 0), (4, 2, 0), (5, 3, 1)])
 def test_roster_projection_matches_selected_server_ball(size, ball, division):
     server = os.environ.get("MACAO_SERVER_SOURCE")
     if not server:

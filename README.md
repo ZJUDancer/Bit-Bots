@@ -9,7 +9,8 @@ All code is written as individual ROS 2 packages.
 
 ## 澳门赛仿真快速开始
 
-这套适配让两个 Bit-Bots 队伍用原生 22 关节 PiPlus 在 ZJUDancer 仿真器里比赛。3v3 使用 9 × 6 米的 HSL Small 场地。
+这套适配让两个 Bit-Bots 队伍用原生 PiPlus 接入 ZJUDancer 仿真器。当前验收目标是 **HSL Small Foundation 4v4**。
+当前服务器配对和实测范围见 [正确基线适配说明](src/bitbots_simulation/bitbots_mujoco_sim/README.canonical-macao.md)；接口验证通过不等于完整比赛已经验收。
 支持 Ubuntu Linux 或带 WSLg 的 WSL 2。从 Ubuntu 终端执行下面的命令。
 先安装 [Pixi](https://pixi.sh/latest/installation/)，并确认你有权限克隆两个仓库。
 WSL 下请把源码放在 Ubuntu 的家目录，例如 `~/src`。
@@ -22,8 +23,8 @@ sudo apt-get install -y git git-lfs build-essential libglfw3 libgl1 libgl1-mesa-
 git lfs install
 mkdir -p ~/src
 cd ~/src
-git clone --branch feat/macao-match-integration https://github.com/ZJUDancer/dancer-rcssservermj.git
-git clone --branch feat/macao-match-integration https://github.com/ZJUDancer/Bit-Bots.git
+git clone --branch feat/macao-bitbots-model https://github.com/ZJUDancer/dancer-rcssservermj.git
+git clone --branch fix/macao-canonical-server-client https://github.com/ZJUDancer/Bit-Bots.git
 cd Bit-Bots
 pixi install -e default --locked
 pixi run -e default python -m venv ../dancer-rcssservermj/.venv
@@ -31,15 +32,17 @@ pixi run -e default python -m venv ../dancer-rcssservermj/.venv
 pixi run -e default build --packages-up-to bitbots_macao_match --parallel-workers 2
 ```
 
-构建完成后，在 `Bit-Bots` 根目录用一条命令启动。机器人进场后自行走位，站稳后窗口显示 `READY: Press K to kick off`，按 **K** 开球。
+构建完成后，在 `Bit-Bots` 根目录启动。默认加载 Small 4v4 阵容；确认客户端摆位和控制启动后，在服务器窗口按 **K**（左队）或 **J**（右队）请求开球。
 
 ```bash
 pixi run -e default macao
 ```
 
-- **HSL Middle 5v5** `pixi run -e default macao --players 5`
+- **明确选择 Small 4v4** `pixi run -e default macao --players 4`
+- **Small 三人诊断阵容** `pixi run -e default macao --players 3`，仅用于减小测试规模。
+- **HSL Middle Advanced 5v5** `pixi run -e default macao --players 5`，不是本次验收目标。
 - **RGB-D** `pixi run -e default macao --vision-mode rgbd`。需要可用的 OpenGL/EGL 后端。
-- **无窗口运行并自动开赛** `pixi run -e default macao --no-render`
+- **无显示器环境**：当前本地比赛入口需要远程显示；正确服务器没有该入口原先使用的自动开赛参数。
 - **自定义服务端位置** `pixi run -e default macao --server /path/to/rcssservermj`
 
 关掉 MuJoCo 窗口，或在启动比赛的终端按 Ctrl+C，可以退出整场比赛。

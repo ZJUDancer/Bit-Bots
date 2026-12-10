@@ -15,7 +15,11 @@ from ament_index_python.packages import PackageNotFoundError, get_package_share_
 
 from bitbots_macao_match.team import load_robots
 
-MATCH_FIELDS = {3: ("HSL Small", "hsl_s_26", "sf_26"), 5: ("HSL Middle", "hsl_m_26", "ma_26")}
+MATCH_FIELDS = {
+    3: ("HSL Small diagnostic roster", "hsl_s_26", "sf_26"),
+    4: ("HSL Small Foundation", "hsl_s_26", "sf_26"),
+    5: ("HSL Middle Advanced", "hsl_m_26", "ma_26"),
+}
 AGENT_ACTIVE = re.compile(r"Agent (\S+) #(\d+) @ .* activated\.")
 VIEWER_REMOVED = "[INFO] Monitor <rcsssmj.monitor.mujoco_monitor.MujocoMonitor object"
 
@@ -197,8 +201,8 @@ def main(args=None):
         "--players",
         type=int,
         choices=MATCH_FIELDS,
-        default=3,
-        help="Players per team: 3 on HSL Small or 5 on HSL Middle",
+        default=4,
+        help="Players per team: Small Foundation 4 (default), Small diagnostic 3, or Middle Advanced 5",
     )
     parser.add_argument("--server", type=Path, help="Executable from the paired server checkout")
     parser.add_argument("--vision-mode", choices=("symbolic", "rgbd"), default="symbolic")
@@ -217,7 +221,7 @@ def main(args=None):
     if options.rgbd_resolution and options.vision_mode != "rgbd":
         parser.error("--rgbd-resolution requires --vision-mode rgbd")
     if options.render and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        parser.error("The MuJoCo viewer needs a Linux display or WSLg. Use --no-render on a headless machine.")
+        parser.error("The local match viewer needs a Linux display or WSLg; use a remote display for this runner.")
     try:
         server = resolve_server(options.server)
         get_package_share_directory("rmw_cyclonedds_cpp")

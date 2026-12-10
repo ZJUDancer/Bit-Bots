@@ -37,7 +37,7 @@ def test_unsafe_team_compositions_are_rejected(tmp_path, options):
         load_robots(write_fixture(tmp_path, **options))
 
 
-@pytest.mark.parametrize("size", [3, 5])
+@pytest.mark.parametrize("size", [3, 4, 5])
 def test_builtin_roster_has_unique_domains_players_and_udp_channels(size):
     config = Path(__file__).resolve().parents[1] / "config" / f"macao_{size}v{size}.yaml"
     robots = load_robots(config)
