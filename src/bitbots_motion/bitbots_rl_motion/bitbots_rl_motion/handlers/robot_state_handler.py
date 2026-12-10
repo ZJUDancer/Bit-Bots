@@ -21,9 +21,12 @@ class RobotStateHandler(Handler):
     def __init__(self, node):
         self._node = node
         self._robot_state: Optional[int] = None
+        self.fall_count = 0
         self._node.create_subscription(RobotControlState, "robot_state", self._callback, 1)
 
     def _callback(self, msg: RobotControlState):
+        if msg.state in (RobotControlState.FALLING, RobotControlState.FALLEN, RobotControlState.GETTING_UP):
+            self.fall_count += 1
         self._robot_state = msg.state
 
     def has_data(self):

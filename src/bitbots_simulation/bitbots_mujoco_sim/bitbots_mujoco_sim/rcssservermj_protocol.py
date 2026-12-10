@@ -65,6 +65,22 @@ def send_packet(connection: socket.socket, payload: str) -> None:
     connection.sendall(_LENGTH.pack(len(data)) + data)
 
 
+def model_only_team_side(packet: str, team: str) -> int:
+    """Return the field side assigned by compact GS (0 left, 1 right)."""
+    games = [node for node in parse_sexpressions(packet) if node and node[0] == "GS"]
+    if len(games) != 1:
+        raise ProtocolError("Expected one GS to determine the field side")
+    teams = []
+    for side in ("tl", "tr"):
+        names = [item[1:] for item in games[0][1:] if isinstance(item, list) and item and item[0] == side]
+        if len(names) > 1 or (names and (len(names[0]) != 1 or not isinstance(names[0][0], str))):
+            raise ProtocolError("GS team names must be unique atomic values")
+        teams.append(names[0] if names else [])
+    if teams.count([team]) != 1:
+        raise ProtocolError(f"Expected one server team record for {team!r}")
+    return teams.index([team])
+
+
 def initial_beam_message(
     packet: str, pose: list[float], *, team: str | None = None, server_model: str = "BitBotsPiPlus"
 ) -> str:

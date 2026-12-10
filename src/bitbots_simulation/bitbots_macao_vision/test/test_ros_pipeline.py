@@ -107,6 +107,67 @@ class SharedClientPipelineTest(unittest.TestCase):
         self.assertEqual(robot.attributes.state, 0)
         self.assertEqual(robot.confidence.confidence, -1.0)
 
+    def test_ball_observation_waits_for_acquisition_time_tf(self):
+        self.adapter.set_parameters([Parameter("ball_tracking_frame", value="odom")])
+        self.send("(time (now 1.25))(See (B (pol 2 0 0)))")
+        self.wait_until(lambda: len(self.adapter.pending_balls) == 1)
+        self.assertEqual(self.balls, [])
+
+        transform = TransformStamped()
+        transform.header.stamp.sec = 1
+        transform.header.stamp.nanosec = 250_000_000
+        transform.header.frame_id = "odom"
+        transform.child_frame_id = "dancer_camera_optical_frame"
+        transform.transform.rotation.w = 1.0
+        self.adapter.line_tf.set_transform(transform, "test_fixture")
+
+        self.wait_until(lambda: len(self.balls) == 1)
+        self.assertEqual(self.balls[0].header.stamp, transform.header.stamp)
+        self.assertEqual(self.balls[0].header.frame_id, transform.child_frame_id)
+
+    def test_sparse_cloud_waits_for_odometry_at_acquisition_time(self):
+        self.adapter.set_parameters([
+            Parameter("publish_sparse_line_cloud", value=True),
+            Parameter("line_cloud_odom_frame", value="odom"),
+        ])
+        camera = TransformStamped()
+        camera.header.frame_id = "base_footprint"
+        camera.child_frame_id = "dancer_camera_optical_frame"
+        camera.transform.rotation.w = 1.0
+        self.adapter.line_tf.set_transform_static(camera, "test_fixture")
+
+        clouds = []
+        self.peer.create_subscription(PointCloud2, "line_mask_relative_pc", clouds.append, 5)
+        self.send("(time (now 1.25))(See (T (pol 2 0 0)))")
+        self.wait_until(lambda: bool(self.adapter.pending_lines))
+        self.adapter.publish_line_cloud()
+        self.assertEqual(len(self.adapter.pending_lines), 1)
+        self.assertEqual(clouds, [])
+
+        odom = TransformStamped()
+        odom.header.frame_id = "odom"
+        odom.child_frame_id = "base_footprint"
+        odom.header.stamp.sec = 1
+        odom.header.stamp.nanosec = 250_000_000
+        odom.transform.rotation.w = 1.0
+        self.adapter.line_tf.set_transform(odom, "test_fixture")
+
+        self.wait_until(lambda: bool(clouds))
+        self.assertEqual(clouds[0].header.frame_id, "base_footprint")
+        self.assertEqual(clouds[0].header.stamp, odom.header.stamp)
+
+    def test_expired_sparse_cloud_is_dropped_without_extrapolation(self):
+        self.adapter.set_parameters([
+            Parameter("publish_sparse_line_cloud", value=True),
+            Parameter("line_cloud_odom_frame", value="odom"),
+        ])
+        self.send("(time (now 2.0))(See (T (pol 2 0 0)))")
+        self.wait_until(lambda: bool(self.adapter.pending_lines))
+        _, header, points = self.adapter.pending_lines[0]
+        self.adapter.pending_lines[0] = (time.monotonic() - 0.51, header, points)
+        self.adapter.publish_line_cloud()
+        self.assertEqual(len(self.adapter.pending_lines), 0)
+
     def test_sparse_localization_cloud_is_transformed_not_relabelled(self):
         self.adapter.set_parameters([Parameter("publish_sparse_line_cloud", value=True)])
         transform = TransformStamped()

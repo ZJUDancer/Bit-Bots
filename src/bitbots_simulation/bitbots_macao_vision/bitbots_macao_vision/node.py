@@ -29,6 +29,10 @@ class VisionAdapter(Node):
         self.declare_parameter("publish_sparse_line_cloud", False)
         self.declare_parameter("own_team", "")
         self.declare_parameter("line_cloud_frame", "base_footprint")
+        self.declare_parameter("line_cloud_odom_frame", "")
+        self.declare_parameter("ball_tracking_frame", "")
+        self.pending_balls = deque(maxlen=15)
+        self.create_timer(0.02, self.publish_tracked_balls)
         self.line_tf = Buffer(cache_time=Duration(seconds=3.0), node=self)
         self.line_listener = TransformListener(self.line_tf, self)
         self.pending_lines = deque(maxlen=10)
@@ -171,13 +175,33 @@ class VisionAdapter(Node):
             },
             allow_nan=False,
         )
-        self.publishers_by_kind["balls"].publish(balls)
+        if self.get_parameter("ball_tracking_frame").value:
+            self.pending_balls.append((time.monotonic(), balls))
+        else:
+            self.publishers_by_kind["balls"].publish(balls)
         self.publishers_by_kind["markings"].publish(markings)
         self.publishers_by_kind["robots"].publish(robots)
         for key, cloud in clouds.items():
             self.publishers_by_kind[key].publish(cloud)
         self.publishers_by_kind["observations"].publish(observed)
         self.visual_frames += 1
+
+    def publish_tracked_balls(self):
+        # The joint and IMU messages that drive odometry travel through other
+        # nodes. Let their TF catch up without changing the acquisition stamp.
+        target = self.get_parameter("ball_tracking_frame").value
+        while self.pending_balls:
+            received, balls = self.pending_balls[0]
+            if not balls.balls or not target or self.line_tf.can_transform(
+                target, balls.header.frame_id, Time.from_msg(balls.header.stamp)
+            ):
+                self.pending_balls.popleft()
+                self.publishers_by_kind["balls"].publish(balls)
+            elif time.monotonic() - received >= 0.5:
+                self.pending_balls.popleft()
+                self.get_logger().warning("Dropped ball frame waiting for acquisition-time TF", throttle_duration_sec=2.0)
+            else:
+                break
 
     def publish_line_cloud(self):
         # Native localization consumes planar robot-relative coordinates and
@@ -189,7 +213,10 @@ class VisionAdapter(Node):
             if not target:
                 raise ValueError("line_cloud_frame must name the localization observation frame")
             stamp = Time.from_msg(header.stamp)
-            if not self.line_tf.can_transform(target, header.frame_id, stamp):
+            odom = self.get_parameter("line_cloud_odom_frame").value
+            camera_ready = self.line_tf.can_transform(target, header.frame_id, stamp)
+            odom_ready = not odom or self.line_tf.can_transform(odom, target, stamp)
+            if not (camera_ready and odom_ready):
                 if time.monotonic() - received < 0.5:
                     return
                 self.pending_lines.popleft()

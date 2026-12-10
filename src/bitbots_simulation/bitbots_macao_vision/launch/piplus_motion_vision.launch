@@ -11,6 +11,8 @@
   <arg name="socket_timeout" default="5.0"/>
   <arg name="walk_cmd_vel_timeout" default="0.5"/>
   <arg name="publish_robot_description" default="true" description="Disable if another launch already owns robot_state_publisher"/>
+  <arg name="ball_tracking_frame" default=""/>
+  <arg name="line_cloud_odom_frame" default=""/>
   <arg name="publish_sparse_line_cloud" default="false"/>
   <arg name="enable_rgbd" default="false" description="Enable the PiPlus left-eye RGB-D image stream"/>
   <arg name="publish_clock" default="true" description="Enable for the sole simulation clock owner in this ROS domain"/>
@@ -42,6 +44,8 @@
   <node unless="$(var enable_rgbd)" pkg="bitbots_macao_vision" exec="vision_adapter" output="screen">
     <param name="use_sim_time" value="true"/>
     <param name="own_team" value="$(var team)" type="str"/>
+    <param name="ball_tracking_frame" value="$(var ball_tracking_frame)" type="str"/>
+    <param name="line_cloud_odom_frame" value="$(var line_cloud_odom_frame)" type="str"/>
     <param name="publish_sparse_line_cloud" value="$(var publish_sparse_line_cloud)"/>
   </node>
 </launch>

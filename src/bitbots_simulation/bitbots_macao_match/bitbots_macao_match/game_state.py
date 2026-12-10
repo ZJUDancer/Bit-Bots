@@ -24,6 +24,26 @@ PENALTIES = {
     "leaving_the_field": 8, "playing_with_arms_hands": 9, "pushing": 10,
     "cautioned": 11, "sent_off": 12, "substitute": 13,
 }
+MODEL_ONLY_STATES = {
+    "Initial": "initial",
+    "BeforeKickOff": "initial",
+    "Ready": "ready",
+    "PlayOn": "playing",
+    "Goal_Left": "set",
+    "Goal_Right": "set",
+    "GameOver": "finished",
+}
+MODEL_ONLY_RESTARTS = {
+    "KickOff": "kick_off",
+    "KickIn": "throw_in",
+    "corner_kick": "corner_kick",
+    "goal_kick": "goal_kick",
+    "direct_free_kick": "direct_free_kick",
+    "indirect_free_kick": "indirect_free_kick",
+    "offside": "indirect_free_kick",
+    "penalty_kick": "penalty_kick",
+    "penalty_shoot": "penalty_kick",
+}
 
 
 @dataclass(frozen=True)
@@ -130,21 +150,63 @@ def team_info(node):
     }
 
 
-def convert_game_state(text, identity, expected_goalkeeper=0):
-    """Return (simulation timestamp, ROS field dictionary), or None when GS is absent."""
-    roots = parse(text)
-    games = [node for node in roots if node and node[0] == "GS"]
-    if not games:
-        return None
-    if len(games) != 1:
-        raise ValueError("Expected one GS per perception")
-    times = [node for node in roots if node and node[0] == "time"]
-    if len(times) != 1:
-        raise ValueError("GS needs one simulation timestamp")
-    stamp = float(field(times[0], "now")[0])
-    if not math.isfinite(stamp) or not 0 <= stamp < 2**31:
-        raise ValueError("Invalid simulation timestamp")
-    game = games[0]
+def model_only_game_state(game, penalties, identity):
+    """Use the compact GS/Pen contract, which reports penalties for this agent only."""
+    mode = field(game, "pm")[0]
+    restart, _, side = mode.rpartition("_")
+    kick = integer(field(game, "ko")[0], -1, 1)
+    if mode in MODEL_ONLY_STATES:
+        main_state = STATES[MODEL_ONLY_STATES[mode]]
+        set_play = SET_PLAYS["none"]
+    elif restart in MODEL_ONLY_RESTARTS and side in ("Left", "Right", "left", "right"):
+        main_state = STATES["playing"]
+        set_play = SET_PLAYS[MODEL_ONLY_RESTARTS[restart]]
+        restart_side = int(side.lower() == "right")
+        if kick != -1 and kick != restart_side:
+            raise ValueError("GS.ko disagrees with the play mode")
+        kick = restart_side
+    else:
+        raise ValueError(f"Unsupported GS.pm: {mode!r}")
+
+    teams = [field(game, tag, optional=True) for tag in ("tl", "tr")]
+    names = [team[0] if team else None for team in teams]
+    present = [name for name in names if name is not None]
+    ids = {identity.team: identity.team_id, identity.opponent: identity.opponent_id}
+    if identity.team not in present or len(present) != len(set(present)) or set(present) - ids.keys():
+        raise ValueError("GS team names do not match configured own/opponent names")
+    own_side = names.index(identity.team)
+    scores = [integer(field(game, tag)[0], 0, 255) for tag in ("sl", "sr")]
+    play_time = float(field(game, "t")[0])
+    if not math.isfinite(play_time) or play_time < 0:
+        raise ValueError("Invalid GS play time")
+    stopped = bool(integer(field(game, "st")[0], 0, 1))
+
+    if len(penalties) != 1:
+        raise ValueError("Model-only perception needs one Pen for this agent")
+    penalty_message = penalties[0]
+    penalized = bool(integer(field(penalty_message, "p")[0], 0, 1))
+    seconds = float(field(penalty_message, "s")[0])
+    if not math.isfinite(seconds) or not 0 <= seconds <= 255 or (not penalized and seconds != 0):
+        raise ValueError("Invalid Pen duration")
+    result = {
+        "players_per_team": identity.players_per_team,
+        "main_state": main_state,
+        "set_play": set_play,
+        "stopped": stopped or mode in ("Goal_Left", "Goal_Right"),
+        "kicking_team": 255 if kick == -1 else ids.get(names[kick], 255),
+        "own_score": scores[own_side],
+        "rival_score": scores[1 - own_side],
+        "penalized": penalized,
+        "penalized_in_place": False,  # Pen describes the server's sideline sit-out.
+        "seconds_till_unpenalized": math.ceil(seconds),
+    }
+    if restart == "penalty_shoot":
+        result["game_phase"] = PHASES["penalty_shootout"][0]
+    # No phase/timer (except explicit shoot-out), penalty reason or teammate status on this wire.
+    return result
+
+
+def legacy_game_state(game, identity, expected_goalkeeper):
     teams = [team_info(node) for node in children(game, "TI")]
     by_name = {team["name"]: team for team in teams}
     if len(teams) != 2 or len(by_name) != 2 or set(by_name) != {identity.team, identity.opponent}:
@@ -163,7 +225,6 @@ def convert_game_state(text, identity, expected_goalkeeper=0):
     field(game, "stop", count=0, optional=True)
     result = {
         "players_per_team": len(own["players"]),
-        "competition_type": identity.competition_type,
         "game_phase": phase,
         "main_state": enum(game, "s", STATES),
         "set_play": enum(game, "sp", SET_PLAYS, optional_default="none"),
@@ -177,8 +238,33 @@ def convert_game_state(text, identity, expected_goalkeeper=0):
         "message_budget": own["message_budget"],
         **own["players"][identity.player],
     }
-    for name in ("own_player_color", "own_goalie_color", "rival_player_color", "rival_goalie_color"):
-        result[name] = getattr(identity, name)
     for suffix, key in (("penalty", "penalized"), ("yellow_card", "has_yellow_card"), ("red_card", "has_red_card")):
         result[f"team_mates_with_{suffix}"] = [own["players"][player][key] for player in sorted(own["players"])]
+    return result
+
+
+def convert_game_state(text, identity, expected_goalkeeper=0):
+    """Return (simulation timestamp, ROS field dictionary), or None when GS is absent."""
+    roots = parse(text)
+    games = [node for node in roots if node and node[0] == "GS"]
+    if not games:
+        return None
+    if len(games) != 1:
+        raise ValueError("Expected one GS per perception")
+    times = [node for node in roots if node and node[0] == "time"]
+    if len(times) != 1:
+        raise ValueError("GS needs one simulation timestamp")
+    stamp = float(field(times[0], "now")[0])
+    if not math.isfinite(stamp) or not 0 <= stamp < 2**31:
+        raise ValueError("Invalid simulation timestamp")
+    game = games[0]
+    if children(game, "pm"):
+        if children(game, "s") or children(game, "TI"):
+            raise ValueError("GS mixes legacy and model-only fields")
+        penalties = [node for node in roots if node and node[0] == "Pen"]
+        result = model_only_game_state(game, penalties, identity)
+    else:
+        result = legacy_game_state(game, identity, expected_goalkeeper)
+    for name in ("competition_type", "own_player_color", "own_goalie_color", "rival_player_color", "rival_goalie_color"):
+        result[name] = getattr(identity, name)
     return stamp, result

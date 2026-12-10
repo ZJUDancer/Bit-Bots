@@ -10,7 +10,9 @@ import rclpy
 from game_controller_hsl_interfaces.msg import GameState
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Int8, String
+
+from bitbots_mujoco_sim.rcssservermj_protocol import ProtocolError, model_only_team_side
 
 from bitbots_macao_match.game_state import Identity, convert_game_state
 
@@ -28,9 +30,11 @@ class GameStateAdapter(Node):
             raise ValueError("state_timeout must be finite and positive")
         self.publisher = self.create_publisher(GameState, "gamestate", 1)
         self.stop_publisher = self.create_publisher(Bool, "game_controller/stop_msg", 1)
+        self.field_side = self.create_publisher(Int8, "rcss/team_side", 1)
         self.status = self.create_publisher(String, "rcss/game_state_status", 1)
         self.create_subscription(String, "rcss/perception_raw", self.on_raw, 5)
         self.last_message = None
+        self.last_motion_stop = True
         self.last_received = None
         self.failure = "Waiting for the first valid GS"
         self.steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
@@ -57,7 +61,20 @@ class GameStateAdapter(Node):
         self.last_message = message
         self.last_received = time.monotonic()
         self.publisher.publish(message)
-        self.stop_publisher.publish(Bool(data=message.stopped))
+        try:
+            side = model_only_team_side(raw.data, self.identity.team)
+        except ProtocolError:
+            side = None  # legacy GS carries no tl/tr metadata
+        self.last_motion_stop = self.motion_stopped(message) if side is not None else message.stopped
+        self.stop_publisher.publish(Bool(data=self.last_motion_stop))
+        if side is not None:
+            self.field_side.publish(Int8(data=side))
+
+    @staticmethod
+    def motion_stopped(message):
+        return message.stopped or message.penalized or message.main_state in (
+            GameState.STATE_INITIAL, GameState.STATE_SET, GameState.STATE_FINISHED
+        )
 
     def publish_stopped(self):
         self.stop_publisher.publish(Bool(data=True))
@@ -76,7 +93,7 @@ class GameStateAdapter(Node):
                 f"Game state unavailable: {self.failure or 'GS timed out'}", throttle_duration_sec=2.0
             )
         else:
-            self.stop_publisher.publish(Bool(data=self.last_message.stopped))
+            self.stop_publisher.publish(Bool(data=self.last_motion_stop))
         self.status.publish(String(data=json.dumps({
             "valid": not stale and self.failure is None,
             "age_wall_s": age, "error": self.failure,

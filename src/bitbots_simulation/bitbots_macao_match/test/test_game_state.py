@@ -114,7 +114,13 @@ def test_against_actual_server_serializer():
     # Optional integration check: the server source must be on PYTHONPATH.
     perceptions = pytest.importorskip("rcsssmj.games.soccer.sim.soccer_perceptions")
     if not hasattr(perceptions, "TeamInfo"):
-        pytest.skip("Requires the legacy TI/RI server; baseline GS/Pen has a separate serializer test")
+        gs = perceptions.GameStatePerception(45.0, "direct_free_kick_right", "Ours", "Rival", 2, 1, True)
+        penalty = perceptions.PenaltyPerception(True, 4.25)
+        _, data = convert_game_state("(time (now 50))" + gs.to_sexp() + penalty.to_sexp(), IDENTITY)
+        assert data["penalized"] and data["stopped"]
+        assert data["seconds_till_unpenalized"] == 5
+        assert data["kicking_team"] == 7 and data["set_play"] == 1
+        return
     own = perceptions.TeamInfo("Ours", 1, 2, 0, 0, 100, [
         perceptions.RobotInfo(1, "motion_in_set", 5, 1), perceptions.RobotInfo(2, None, 0, 0),
     ])

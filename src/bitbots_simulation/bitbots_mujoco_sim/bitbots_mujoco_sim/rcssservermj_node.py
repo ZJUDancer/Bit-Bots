@@ -15,9 +15,10 @@ from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.logging import get_logger
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
+from geometry_msgs.msg import PoseStamped
 from sensor_msgs.msg import CameraInfo, Image, Imu, JointState
 from std_msgs.msg import String
 
@@ -41,6 +42,7 @@ from bitbots_mujoco_sim.rcssservermj_protocol import (
     decode_perception,
     init_message,
     initial_beam_message,
+    model_only_team_side,
     parse_motion_perception,
     parse_rgbd,
     receive_payload,
@@ -110,6 +112,9 @@ class RcssServerMotion(Node):
 
         clock_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self._clock_publisher = self.create_publisher(Clock, "/clock", clock_qos) if publish_clock else None
+        self._placement = self.create_publisher(
+            PoseStamped, "rcss/initial_placement_request", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        ) if self.initial_beam and self.server_model == "BitBotsPiPlus" else None
         self._joints = self.create_publisher(JointState, "joint_states", 1)
         self._imu = self.create_publisher(Imu, "imu/data", 1)
         symbolic_vision = self.declare_parameter("enable_symbolic_vision", False).value
@@ -198,6 +203,7 @@ class RcssServerMotion(Node):
         last_sample_ns = None
         invalid_since = None
         placement_sent = False
+        placement_side = None
         pending_rgbd: set[tuple[str, int]] = set()
         last_image_at = None
         next_subscription = "(rgbd 1 rgb 1)" if self._enable_rgbd else ""
@@ -268,11 +274,24 @@ class RcssServerMotion(Node):
                         # pose: never publish or hold it, and send only one reply this cycle.
                         send_packet(connection, subscription + placement + "(syn)")
                         placement_sent = True
+                        if self._placement is not None:
+                            placement_side = model_only_team_side(packet, self.team)
                         self.get_logger().info(
                             "Sent Initial placement; waiting for post-placement joint and IMU feedback"
                         )
                         continue
                     self.get_logger().info("Received PiPlus joint and IMU feedback")
+                    if self._placement is not None and placement_side is not None:
+                        x, y, yaw_deg = self.initial_beam
+                        sign = 1 if placement_side == 0 else -1
+                        half_heading = (math.radians(yaw_deg) + placement_side * math.pi) / 2
+                        pose = PoseStamped()
+                        pose.header.frame_id = "map"
+                        pose.header.stamp = Time(nanoseconds=sample.time_ns).to_msg()
+                        pose.pose.position.x, pose.pose.position.y = sign * x, sign * y
+                        pose.pose.orientation.z = math.sin(half_heading)
+                        pose.pose.orientation.w = math.cos(half_heading)
+                        self._placement.publish(pose)
                     if self.startup_hold_timeout > 0:
                         with self._command_lock:
                             holding = self._commands.hold_initial_pose(

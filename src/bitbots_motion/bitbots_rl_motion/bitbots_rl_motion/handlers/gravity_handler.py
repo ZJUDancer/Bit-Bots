@@ -1,6 +1,7 @@
 from typing import Optional
 
 import numpy as np
+from rclpy.time import Time
 from sensor_msgs.msg import Imu
 from transforms3d.quaternions import quat2mat
 
@@ -21,6 +22,20 @@ class GravityHandler(Handler):
 
     def has_data(self) -> bool:
         return self._imu_data is not None
+
+    def is_upright(self, *, max_tilt_deg: float, max_age_s: float) -> bool:
+        sample = self._imu_data
+        if sample is None:
+            return False
+        now = self._node.get_clock().now()
+        stamp = Time.from_msg(sample.header.stamp, clock_type=now.clock_type)
+        age = (now - stamp).nanoseconds / 1e9
+        q = sample.orientation
+        orientation = np.array([q.w, q.x, q.y, q.z])
+        if not 0 <= age <= max_age_s or not np.isfinite(orientation).all() or np.linalg.norm(orientation) < 0.5:
+            return False
+        up_z = quat2mat(orientation)[2, 2]
+        return bool(up_z >= np.cos(np.deg2rad(max_tilt_deg)))
 
     def get_gravity(self) -> np.ndarray:
         """

@@ -1,0 +1,12 @@
+# initial_single_team
+(time (now 4.2999999999999305))(GS (t 0.0)(pm Initial)(tl Ours)(sl 0)(sr 0)(st 0)(ko -1))(Pen (p 0)(s 0.00))
+# initial_both_teams
+(time (now 4.33999999999993))(GS (t 0.0)(pm Initial)(tl Ours)(tr Rival)(sl 0)(sr 0)(st 0)(ko -1))(Pen (p 0)(s 0.00))
+# ready
+(time (now 4.419999999999928))(GS (t 0.0)(pm Ready)(tl Ours)(tr Rival)(sl 0)(sr 0)(st 0)(ko 1))(Pen (p 0)(s 0.00))
+# kickoff
+(time (now 7.659999999999859))(GS (t 0.0)(pm KickOff_Right)(tl Ours)(tr Rival)(sl 0)(sr 0)(st 0)(ko 1))(Pen (p 0)(s 0.00))
+# penalized
+(time (now 7.739999999999857))(GS (t 0.08)(pm KickOff_Right)(tl Ours)(tr Rival)(sl 0)(sr 0)(st 0)(ko 1))(Pen (p 1)(s 15.00))
+# play_on
+(time (now 17.66000000000077))(GS (t 10.0)(pm PlayOn)(tl Ours)(tr Rival)(sl 0)(sr 0)(st 0)(ko -1))(Pen (p 1)(s 14.98))

@@ -12,7 +12,7 @@ if HAS_ROS:
     from game_controller_hsl_interfaces.msg import GameState
     from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
-    from std_msgs.msg import Bool, String
+    from std_msgs.msg import Bool, Int8, String
 
     from bitbots_macao_match.game_state import Identity
     from bitbots_macao_match.node import GameStateAdapter
@@ -56,6 +56,18 @@ class GameStateContractTest(unittest.TestCase):
         self.adapter.destroy_node()
         self.peer.destroy_node()
         rclpy.shutdown()
+
+    def test_compact_server_side_and_penalty_gate(self):
+        sides = []
+        self.peer.create_subscription(Int8, "rcss/team_side", sides.append, 10)
+        self.raw.publish(String(data=(
+            "(time (now 1.0))(GS (t 0)(pm PlayOn)(tl Rival)(tr Ours)(sl 0)(sr 0)(st 0)(ko -1))"
+            "(Pen (p 1)(s 15.0))"
+        )))
+        self.wait_until(lambda: self.states and sides)
+        self.assertEqual(sides[-1].data, 1)
+        self.assertTrue(self.states[-1].penalized)
+        self.assertTrue(self.stops[-1].data)
 
     def test_startup_stops_without_fabricating_gamestate(self):
         self.wait_until(lambda: bool(self.stops))

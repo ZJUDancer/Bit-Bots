@@ -16,6 +16,22 @@ The watchdog uses wall time and asserts the HCM stop input before the first vali
 state, after malformed state, and while the server is unavailable. No synthetic
 playing state or map transform is published.
 
+The converter accepts the legacy `GS.s/TI/RI` format and the
+`BitBotsPiPlus` server's compact `GS.pm` and per-agent `Pen` messages.
+The compact feed reports elapsed play time, team sides, scores, restarts and
+this agent's sit-out. Regular half, remaining clocks, penalty reason, cards and
+teammate status are unavailable and omitted by the converter. The ROS message
+type still supplies its defaults for omitted fields. The compact feed also
+lacks a goalkeeper field for checking the configured formation.
+
+The model-only converter tests use [captured server packets](test/fixtures/model_only_server.sxp)
+from server commit `e52e863` on `hsl_s_26` with the default rules. The capture
+retains verbatim `time`, `GS` and `Pen` expressions from the agent TCP payload.
+It includes Initial with one or both teams registered, Ready, right kickoff,
+and PlayOn. During the right kickoff, placing the defending left agent in
+the centre circle through the monitor caused the referee to issue a sit-out.
+The full-match launch continues to select the legacy server contract.
+
 Copy `config/macao_match.example.yaml`, fill it from the actual server and team
 configuration, then run through Pixi:
 

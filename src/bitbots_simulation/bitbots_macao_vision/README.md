@@ -111,3 +111,9 @@ ROS topic 回归测试已加入，但本机为 Windows、未提供项目 Linux P
 
 各自用功能分支提交；涉及公共 launch、topic、frame 或参数名称时先在变更说明中列出，
 经共同确认再合入主分支。本文件的责任边界是建议，不替其他组员确认接口。
+
+For the standalone model-only stack, set ball_tracking_frame to odom when the
+ball filter uses odom. Set line_cloud_odom_frame to odom when the localizer also
+needs odometry at acquisition time. The sparse cloud retains its base_footprint
+coordinates and original stamp. The adapter drops expired frames without
+substituting a newer transform.

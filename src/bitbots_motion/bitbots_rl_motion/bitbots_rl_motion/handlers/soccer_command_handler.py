@@ -283,6 +283,8 @@ class SoccerCommandHandler(Handler):
                 self._node.get_logger().warn("Waiting for robot to be controllable before starting kick...")
                 time.sleep(0.02)
 
+        initial_fall_count = self._node._robot_state_handler.fall_count
+
         # Warm start: run the policy with a defined command so it can settle into a
         # in domain pose and the observation history fills
         if self._warm_start_duration > 0.0:
@@ -349,10 +351,20 @@ class SoccerCommandHandler(Handler):
 
         if self._interrupted(goal_handle, aborted):
             return aborted
+        if not self._kick_finished_upright(initial_fall_count):
+            goal_handle.abort(aborted)
+            self._node.get_logger().warning("Kick failed: no fresh upright posture or a fall was detected during the kick.")
+            return aborted
         result = Kick.Result(result=Kick.Result.SUCCESS)
         goal_handle.succeed(result)
         self._node.get_logger().info("Kick finished.")
         return result
+
+    def _kick_finished_upright(self, initial_fall_count: int) -> bool:
+        return (
+            self._node._robot_state_handler.fall_count == initial_fall_count
+            and self._node._gravity_handler.is_upright(max_tilt_deg=40.0, max_age_s=0.25)
+        )
 
     # ------------------------------------------------------------------ #
     # per-step command construction
