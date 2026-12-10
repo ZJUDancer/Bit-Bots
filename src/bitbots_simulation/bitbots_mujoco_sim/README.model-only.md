@@ -98,10 +98,19 @@ and vision interop also passed. The latter disabled automatic pytest plugin load
 only for the named pure tests: ROS launch discovery otherwise imports unrelated
 ROS test modules before collecting them. This does not count as a ROS test run.
 
-The isolated ROS build failed at compiler discovery because the locked GCC
-package was unavailable. The ROS feedback suite was attempted and failed on the
-missing generated `bitbots_msgs` import before executing node behavior. Those
-tests, including the new startup-exchange regression, are **not validated**.
-Do not merge this stage as full ROS or match acceptance until a normal Pixi build
-and the ROS suite succeed. No fake message classes or system-compiler overrides
-were added to make that prerequisite appear satisfied.
+The separate server workspace initially failed at compiler discovery because
+its locked GCC package was unavailable. Validation subsequently reused the user's
+existing Ubuntu VM environment and its previously built ROS messages and adapter
+resources. The new source was loaded explicitly while preserving the activated
+Python search path. Both the protocol and ROS feedback suites passed, including
+the new startup-exchange regression and startup capability checks.
+
+An earlier transfer helper overwrote PYTHONPATH and hid the existing generated
+messages. Correcting that helper resolved the import failures without installing
+dependencies or fabricating messages. The successful runner prints both the ROS
+message path and the selected new source path before running the tests.
+
+This validates node-level tests against existing installed model resources, not
+a clean build of the whole branch, a real ROS-to-server network exchange, DDS
+delivery, or motion-policy acceptance. Several network/publication dependencies
+are mocked in the node tests. Those additional integration gates remain open.
