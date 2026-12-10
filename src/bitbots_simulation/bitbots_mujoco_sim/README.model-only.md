@@ -114,3 +114,34 @@ This validates node-level tests against existing installed model resources, not
 a clean build of the whole branch, a real ROS-to-server network exchange, DDS
 delivery, or motion-policy acceptance. Several network/publication dependencies
 are mocked in the node tests. Those additional integration gates remain open.
+
+## Native match-state decoder
+
+`bitbots_macao_match/model_only_state.py` decodes the baseline server's native
+`GS` and per-player `Pen` perceptions independently of the legacy `TI`/`RI`
+converter. Its play modes are checked against the paired server enum and its
+packets against the actual server serializer. Ready uses the explicit kickoff
+owner; scoring pauses are stopped states, not restarts for the scoring side.
+Set-play stopping and local sit-out penalties remain separate facts.
+
+The result intentionally is not a complete `GameState` message. The baseline
+wire does not supply the game half, remaining phase/action clocks, a full player
+roster, penalty reasons, cards, or a team message budget. These fields are not
+invented. The decoder is not yet connected to the match behavior launch: the
+existing full-match entry still selects the legacy server contract. Completing
+that migration requires an explicit native-state consumer and an audited policy
+for consumers that require information absent from this protocol.
+
+Run the pure contract checks in the Linux Pixi workspace with the paired server
+source on the Python import path:
+
+```sh
+pixi run -e default python -m pytest -q \
+  src/bitbots_simulation/bitbots_macao_match/test/test_model_only_state.py \
+  src/bitbots_simulation/bitbots_macao_match/test/test_game_state.py
+```
+
+The legacy serializer check skips explicitly when the selected server has no
+`TeamInfo` contract; the native serializer check runs against that server.
+Host Python checks cover pure decoding only and do not replace Linux Pixi,
+generated ROS message, DDS, motion, or full-match validation.

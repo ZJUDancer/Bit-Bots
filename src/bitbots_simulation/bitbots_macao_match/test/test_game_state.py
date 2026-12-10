@@ -113,6 +113,8 @@ def test_invalid_identity(changes):
 def test_against_actual_server_serializer():
     # Optional integration check: the server source must be on PYTHONPATH.
     perceptions = pytest.importorskip("rcsssmj.games.soccer.sim.soccer_perceptions")
+    if not hasattr(perceptions, "TeamInfo"):
+        pytest.skip("Requires the legacy TI/RI server; baseline GS/Pen has a separate serializer test")
     own = perceptions.TeamInfo("Ours", 1, 2, 0, 0, 100, [
         perceptions.RobotInfo(1, "motion_in_set", 5, 1), perceptions.RobotInfo(2, None, 0, 0),
     ])
