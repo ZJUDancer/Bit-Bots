@@ -26,6 +26,7 @@ def generate_launch_description():
             DeclareLaunchArgument("host", default_value="127.0.0.1", description="RCSSServerMJ host"),
             DeclareLaunchArgument("port", default_value="60000", description="RCSSServerMJ agent TCP port"),
             DeclareLaunchArgument("team", default_value="BitBots", description="Simulation team name"),
+            DeclareLaunchArgument("server_model", default_value="BitBotsPiPlus"),
             DeclareLaunchArgument("initial_beam", default_value="[]"),
             DeclareLaunchArgument("player_number", default_value="1", description="Player number within the team"),
             DeclareLaunchArgument("enable_symbolic_vision", default_value="false"),
@@ -35,7 +36,8 @@ def generate_launch_description():
             DeclareLaunchArgument("publish_clock", default_value="true"),
             DeclareLaunchArgument("kick", default_value="false"),
             DeclareLaunchArgument(
-                "balance_on_game_stop", default_value="false",
+                "balance_on_game_stop",
+                default_value="false",
                 description="Keep active balance during referee stops. Requires the match GameState adapter.",
             ),
             DeclareLaunchArgument(
@@ -54,7 +56,9 @@ def generate_launch_description():
                 sim="true",
             ),
             include(
-                "bitbots_hcm", "hcm.launch", sim="true",
+                "bitbots_hcm",
+                "hcm.launch",
+                sim="true",
                 balance_on_game_stop=LaunchConfiguration("balance_on_game_stop"),
             ),
             include(
@@ -71,6 +75,7 @@ def generate_launch_description():
                 host=LaunchConfiguration("host"),
                 port=LaunchConfiguration("port"),
                 team=LaunchConfiguration("team"),
+                server_model=LaunchConfiguration("server_model"),
                 initial_beam=LaunchConfiguration("initial_beam"),
                 player_number=LaunchConfiguration("player_number"),
                 publish_clock=LaunchConfiguration("publish_clock"),

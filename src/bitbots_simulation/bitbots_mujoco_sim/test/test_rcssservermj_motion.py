@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, MotorCommands, joint_feedback
+from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, LEGACY_JOINTS, MotorCommands, joint_feedback, model_joints
 from bitbots_mujoco_sim.rcssservermj_protocol import (
     MAX_RGBD_FRAME_BYTES,
     ProtocolError,
@@ -75,7 +75,7 @@ def test_malformed_or_incomplete_feedback_is_rejected():
     with pytest.raises(ProtocolError, match="Unexpected.*q_tj1"):
         joint_feedback(parse_motion_perception(TORSO + POSITIONS + WAIST))
     with pytest.raises(ProtocolError, match="missing"):
-        joint_feedback(parse_motion_perception(TORSO + POSITIONS.replace("(HJ (n q_hj1)(ax 45)(vx 90))", "")))
+        joint_feedback(parse_motion_perception(TORSO + POSITIONS.replace("(HJ (n q_head_yaw)(ax 45)(vx 90))", "")))
     with pytest.raises(ProtocolError, match="unit quaternion"):
         parse_motion_perception(TORSO.replace("0.707", "0") + POSITIONS)
     with pytest.raises(ProtocolError, match="unclosed"):
@@ -102,16 +102,39 @@ def test_rgbd_frame_with_native_camera_resolution_and_capture_time():
     rgb = bytes(3 * width * height)
     depth = bytes(2 * width * height)
     header = struct.Struct("<4sBBHdIHH5fIII")
-    payload = header.pack(
-        b"RGBD", 1, 3, header.size + len(name), 1.25, 42, width, height,
-        362.0, 362.0, 336.0, 188.0, 0.001, len(rgb), len(depth), len(name),
-    ) + name + rgb + depth
+    payload = (
+        header.pack(
+            b"RGBD",
+            1,
+            3,
+            header.size + len(name),
+            1.25,
+            42,
+            width,
+            height,
+            362.0,
+            362.0,
+            336.0,
+            188.0,
+            0.001,
+            len(rgb),
+            len(depth),
+            len(name),
+        )
+        + name
+        + rgb
+        + depth
+    )
     text = TORSO + "(RGBD (n rgbd) (f 42))"
     connection = Mock(spec=socket.socket)
     connection.recv.side_effect = [
-        struct.pack("!I", len(text)), text.encode("ascii"),
-        struct.pack("!I", len(payload)), payload[:100], payload[100:],
-        struct.pack("!I", 5), b"(syn)",
+        struct.pack("!I", len(text)),
+        text.encode("ascii"),
+        struct.pack("!I", len(payload)),
+        payload[:100],
+        payload[100:],
+        struct.pack("!I", 5),
+        b"(syn)",
     ]
     announcements = rgbd_announcements(receive_packet(connection))
     image = parse_rgbd(receive_payload(connection, MAX_RGBD_FRAME_BYTES))
@@ -141,11 +164,34 @@ def test_malformed_rgbd_announcement_does_not_change_the_motion_parser(frame_id)
 
 
 def test_init_rejects_non_atoms_and_out_of_range_player():
-    assert init_message("Bit-Bots", 1) == "(init PiPlus Bit-Bots 1)"
+    assert init_message("Bit-Bots", 1) == "(init BitBotsPiPlus Bit-Bots 1)"
     with pytest.raises(ValueError, match="team"):
         init_message("Bit Bots", 1)
     with pytest.raises(ValueError, match="player_number"):
         init_message("BitBots", 0)
+    assert init_message("Bit-Bots", 1, "PiPlus") == "(init PiPlus Bit-Bots 1)"
+    with pytest.raises(ValueError, match="server_model"):
+        init_message("BitBots", 1, "Unknown")
+
+
+def test_model_selection_is_explicit_and_never_falls_back_to_legacy_names():
+    assert model_joints("BitBotsPiPlus") == JOINTS
+    assert model_joints("PiPlus", enable_rgbd=True) == LEGACY_JOINTS
+    with pytest.raises(ValueError, match="no RGB-D"):
+        model_joints("BitBotsPiPlus", enable_rgbd=True)
+    with pytest.raises(ValueError, match="Unsupported"):
+        model_joints("Unknown")
+    legacy_feedback = TORSO + "".join(
+        f"(HJ (n {joint.sensor})(ax {index})(vx 0))" for index, joint in enumerate(LEGACY_JOINTS)
+    )
+    frame = parse_motion_perception(legacy_feedback)
+    with pytest.raises(ProtocolError, match="missing"):
+        joint_feedback(frame)
+    positions, _, _ = joint_feedback(frame, LEGACY_JOINTS)
+    assert positions == pytest.approx([math.radians(index) for index in range(len(LEGACY_JOINTS))])
+    commands = MotorCommands({joint.name: (3.0, 0.2) for joint in LEGACY_JOINTS}, 0.25, LEGACY_JOINTS)
+    commands.update(["head_yaw_joint"], [math.radians(5)], [], [], 0.0)
+    assert commands.reply(0.0) == "(he1 5 0 3 0.2 0)(syn)"
 
 
 @pytest.fixture
@@ -156,11 +202,11 @@ def commands():
 
 def test_partial_commands_keep_other_joints_and_release_each_expired_target(commands):
     commands.update(["r_hip_pitch_joint"], [math.radians(10)], [], [], received=0.0)
-    assert commands.reply(0.0) == "(rle1 10 0 3 0.2 0)(syn)"
+    assert commands.reply(0.0) == "(r_hip_pitch 10 0 3 0.2 0)(syn)"
     commands.update(["head_yaw_joint"], [math.radians(5)], [4.0], [0.0], received=0.1)
-    assert "(he1 5 0 4 0.2 0)" in commands.reply(0.1)
-    assert commands.reply(0.25) == "(he1 5 0 4 0.2 0)(rle1 0 0 0 0 0)(syn)"
-    assert commands.reply(0.4) == "(he1 0 0 0 0 0)(syn)"
+    assert "(head_yaw 5 0 4 0.2 0)" in commands.reply(0.1)
+    assert commands.reply(0.25) == "(head_yaw 5 0 4 0.2 0)(r_hip_pitch 0 0 0 0 0)(syn)"
+    assert commands.reply(0.4) == "(head_yaw 0 0 0 0 0)(syn)"
     assert commands.reply(0.5) == "(syn)"
 
 
@@ -172,8 +218,8 @@ def test_bad_commands_are_atomic_and_invalid_feedback_releases_motor_targets(com
         commands.update(["head_yaw_joint"], [], [], [], received=0.01)
     with pytest.raises(ValueError, match="unsupported"):
         commands.update(["waist_yaw_joint"], [0.0], [], [], received=0.01)
-    assert commands.reply(0.02) == "(he1 5 0 3 0.2 0)(syn)"
-    assert commands.reply(0.03, valid_feedback=False) == "(he1 0 0 0 0 0)(syn)"
+    assert commands.reply(0.02) == "(head_yaw 5 0 3 0.2 0)(syn)"
+    assert commands.reply(0.03, valid_feedback=False) == "(head_yaw 0 0 0 0 0)(syn)"
     assert commands.reply(0.04) == "(syn)"
 
 
@@ -181,16 +227,16 @@ def test_initial_pose_hold_ends_at_first_valid_command(commands):
     positions = [math.radians(5)] * len(JOINTS)
     assert commands.hold_initial_pose(positions, now=0.0, duration=2.0)
     assert not commands.hold_initial_pose(positions, now=1.0, duration=2.0)
-    assert "(he1 5 0 3 0.2 0)" in commands.reply(1.0)
+    assert "(head_yaw 5 0 3 0.2 0)" in commands.reply(1.0)
 
     with pytest.raises(ValueError, match="non-finite"):
         commands.update(["head_yaw_joint"], [math.nan], [], [], received=1.1)
-    assert "(he1 5 0 3 0.2 0)" in commands.reply(1.2)
+    assert "(head_yaw 5 0 3 0.2 0)" in commands.reply(1.2)
 
     commands.update(["head_yaw_joint"], [0.0], [], [], received=1.3)
     reply = commands.reply(1.3)
-    assert "(he1 0 0 3 0.2 0)" in reply
-    assert "(rle1 0 0 0 0 0)" in reply
+    assert "(head_yaw 0 0 3 0.2 0)" in reply
+    assert "(r_hip_pitch 0 0 0 0 0)" in reply
     assert not commands.startup_hold_expired(2.0)
     assert not commands.hold_initial_pose(positions, now=2.0, duration=2.0)
 
@@ -198,17 +244,30 @@ def test_initial_pose_hold_ends_at_first_valid_command(commands):
 def test_initial_pose_hold_releases_on_missing_feedback_or_timeout(commands):
     assert commands.hold_initial_pose([0.0] * len(JOINTS), now=0.0, duration=2.0)
     commands.reply(0.0)
-    assert "(he1 0 0 0 0 0)" in commands.reply(1.0, valid_feedback=False)
+    assert "(head_yaw 0 0 0 0 0)" in commands.reply(1.0, valid_feedback=False)
     assert commands.reply(1.1) == "(syn)"
     assert not commands.startup_hold_expired(1.9)
     assert commands.startup_hold_expired(2.0)
+
+
 def test_configured_beam_requires_initial_and_preserves_wire_units():
     from bitbots_mujoco_sim.rcssservermj_protocol import ProtocolError, initial_beam_message
 
-    assert initial_beam_message("(GS (s initial))", [-2.0, 1.0, -90.0]) == "(beam -2 1 -90)"
+    assert initial_beam_message("(GS (pm Initial))", [-2.0, 1.0, -90.0]) == "(beam -2 1 -90)"
+    native_packet = "(GS (pm Initial)(tl Ours)(tr Rival))"
+    for team in ("Ours", "Rival"):
+        assert initial_beam_message(native_packet, [-2.0, 1.0, -90.0], team=team) == "(beam -2 1 -90)"
+    with pytest.raises(ProtocolError, match="team record"):
+        initial_beam_message(native_packet, [-2.0, 1.0, -90.0], team="Missing")
     packet_with_sides = "(GS (s initial)(TI (n Ours)(side left))(TI (n Rival)(side right)))"
-    assert initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Ours") == "(beam -2 1 -90)"
-    assert initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Rival") == "(beam -2 -1 -90)"
+    assert (
+        initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Ours", server_model="PiPlus")
+        == "(beam -2 1 -90)"
+    )
+    assert (
+        initial_beam_message(packet_with_sides, [-2.0, 1.0, -90.0], team="Rival", server_model="PiPlus")
+        == "(beam -2 -1 -90)"
+    )
     for packet in ("(GS (s playing))", "(GS (s ready))", "(time (now 1))"):
         with pytest.raises(ProtocolError):
             initial_beam_message(packet, [-2.0, 1.0, -90.0])

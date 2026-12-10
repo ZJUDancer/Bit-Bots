@@ -28,6 +28,7 @@ from bitbots_mujoco_sim.rcssservermj_piplus import (
     PIPLUS_RGBD_SENSOR,
     MotorCommands,
     joint_feedback,
+    model_joints,
 )
 from bitbots_mujoco_sim.rcssservermj_protocol import (
     MAX_RGBD_FRAME_BYTES,
@@ -88,16 +89,21 @@ class RcssServerMotion(Node):
             raise ValueError("startup_hold_timeout must be a finite non-negative duration")
         if not self.imu_frame:
             raise ValueError("imu_frame must name the robot's IMU frame")
-        self._init = init_message(team, player)
+        self.server_model = self.declare_parameter("server_model", "BitBotsPiPlus").value
+        self._enable_rgbd = self.declare_parameter("enable_rgbd", False).get_parameter_value().bool_value
+        self._model_joints = model_joints(self.server_model, enable_rgbd=self._enable_rgbd)
+        self._init = init_message(team, player, self.server_model)
         self.team = team
-        self.initial_beam = self.declare_parameter(
-            "initial_beam", [], ParameterDescriptor(dynamic_typing=True)
-        ).value
+        self.initial_beam = self.declare_parameter("initial_beam", [], ParameterDescriptor(dynamic_typing=True)).value
         if self.initial_beam and (
             len(self.initial_beam) != 3 or not all(math.isfinite(value) for value in self.initial_beam)
         ):
             raise ValueError("initial_beam must be empty or contain finite x, y and yaw in degrees")
-        self._commands = MotorCommands(_native_gains(), command_timeout)
+        if self.server_model == "BitBotsPiPlus" and self.startup_hold_timeout > 0 and not self.initial_beam:
+            raise ValueError(
+                "BitBotsPiPlus startup pose hold requires an explicit initial_beam; spawn refs are not a reset pose"
+            )
+        self._commands = MotorCommands(_native_gains(), command_timeout, self._model_joints)
         self._command_lock = Lock()
         self._connection_lock = Lock()
         self._connection = None
@@ -107,7 +113,6 @@ class RcssServerMotion(Node):
         self._joints = self.create_publisher(JointState, "joint_states", 1)
         self._imu = self.create_publisher(Imu, "imu/data", 1)
         symbolic_vision = self.declare_parameter("enable_symbolic_vision", False).value
-        self._enable_rgbd = self.declare_parameter("enable_rgbd", False).get_parameter_value().bool_value
         # The game-state adapter also reads this topic in RGB-D mode.
         self._raw_perceptions = (
             self.create_publisher(String, "rcss/perception_raw", 5) if symbolic_vision or self._enable_rgbd else None
@@ -192,6 +197,7 @@ class RcssServerMotion(Node):
         self.get_logger().info(f"Connecting to RCSSServerMJ at {self.host}:{self.port} with {self._init}")
         last_sample_ns = None
         invalid_since = None
+        placement_sent = False
         pending_rgbd: set[tuple[str, int]] = set()
         last_image_at = None
         next_subscription = "(rgbd 1 rgb 1)" if self._enable_rgbd else ""
@@ -230,7 +236,7 @@ class RcssServerMotion(Node):
                 try:
                     packet = decode_perception(payload)
                     sample = parse_motion_perception(packet)
-                    positions, velocities, efforts = joint_feedback(sample)
+                    positions, velocities, efforts = joint_feedback(sample, self._model_joints)
                 except ServerRejectedError:
                     raise
                 except ProtocolError as exc:
@@ -254,9 +260,18 @@ class RcssServerMotion(Node):
                 time_reversed = last_sample_ns is not None and sample.time_ns < last_sample_ns
                 if last_sample_ns is None:
                     connection.settimeout(self.socket_timeout)
-                    if self.initial_beam:
-                        send_packet(connection, initial_beam_message(packet, self.initial_beam, team=self.team))
-                        self.get_logger().info("Sent the configured Initial-only placement; no live position truth is used")
+                    if self.initial_beam and not placement_sent:
+                        placement = initial_beam_message(
+                            packet, self.initial_beam, team=self.team, server_model=self.server_model
+                        )
+                        # Placement resets joints. This sample describes the pre-placement
+                        # pose: never publish or hold it, and send only one reply this cycle.
+                        send_packet(connection, subscription + placement + "(syn)")
+                        placement_sent = True
+                        self.get_logger().info(
+                            "Sent Initial placement; waiting for post-placement joint and IMU feedback"
+                        )
+                        continue
                     self.get_logger().info("Received PiPlus joint and IMU feedback")
                     if self.startup_hold_timeout > 0:
                         with self._command_lock:

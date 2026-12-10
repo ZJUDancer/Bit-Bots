@@ -90,6 +90,8 @@ def compose(context):
         include(
             "bitbots_macao_vision", "piplus_motion_vision.launch",
             host=LaunchConfiguration("host"), port=LaunchConfiguration("port"),
+            # Full-match GS conversion still targets the legacy integration contract.
+            server_model="PiPlus",
             team=identity.team, player_number=str(identity.player),
             initial_beam=str(initial_beam),
             publish_clock=LaunchConfiguration("publish_clock"),

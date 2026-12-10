@@ -6,17 +6,87 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, joint_feedback
+from bitbots_mujoco_sim.rcssservermj_piplus import JOINTS, LEGACY_JOINTS, joint_feedback
 from bitbots_mujoco_sim.rcssservermj_protocol import parse_motion_perception
 
 HAS_ROS = importlib.util.find_spec("rclpy") is not None
+
+
+@pytest.mark.skipif(not HAS_ROS, reason="Requires built project ROS messages in Linux Pixi")
+@pytest.mark.parametrize(
+    "parameters,reason",
+    [
+        (["-p", "enable_rgbd:=true"], "no RGB-D"),
+        (["-p", "startup_hold_timeout:=10.0"], "explicit initial_beam"),
+    ],
+)
+def test_model_only_node_rejects_incompatible_startup_before_connecting(parameters, reason):
+    import rclpy
+    from bitbots_mujoco_sim.rcssservermj_node import RcssServerMotion
+
+    rclpy.init(args=["--ros-args", *parameters])
+    try:
+        with pytest.raises(ValueError, match=reason):
+            RcssServerMotion()
+    finally:
+        rclpy.try_shutdown()
+
+
+@pytest.mark.skipif(not HAS_ROS, reason="Requires built project ROS messages in Linux Pixi")
+def test_initial_placement_waits_for_fresh_feedback_and_sends_one_reply(monkeypatch):
+    from threading import Event
+
+    import rclpy
+    from bitbots_mujoco_sim import rcssservermj_node
+
+    stopping = Event()
+
+    def sample(timestamp, angle):
+        return (
+            f"(time (now {timestamp}))(GS (pm Initial)(tl BitBots))"
+            "(quat (n torso_quat)(q 1 0 0 0))(GYR (n torso_gyro)(rt 0 0 0))"
+            "(ACC (n torso_acc)(a 0 0 9.81))"
+            + "".join(f"(HJ (n {joint.sensor})(ax {angle})(vx 0))" for joint in JOINTS)
+        ).encode("ascii")
+
+    packets = iter([sample(0.02, 45), sample(0.04, 0), sample(0.06, 0)])
+
+    def receive(connection, limit):
+        packet = next(packets, None)
+        if packet is None:
+            stopping.set()
+            return b"(syn)"
+        return packet
+
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    sent = []
+    monkeypatch.setattr(rcssservermj_node, "receive_payload", receive)
+    monkeypatch.setattr(rcssservermj_node, "send_packet", lambda connection, message: sent.append(message))
+    monkeypatch.setattr(rcssservermj_node.socket, "create_connection", Mock(return_value=connection))
+    rclpy.init(args=["--ros-args", "-p", "initial_beam:=[-2.0,1.0,-90.0]", "-p", "startup_hold_timeout:=10.0"])
+    node = None
+    try:
+        node = rcssservermj_node.RcssServerMotion()
+        node._publish = Mock()
+        node.run(stopping)
+        assert sent[0] == "(init BitBotsPiPlus BitBots 1)"
+        assert sent[1] == "(beam -2 1 -90)(syn)"
+        assert len(sent) == 4  # registration and exactly one reply per sample
+        assert sum("(beam " in message for message in sent) == 1
+        assert [call.args[0].time_ns for call in node._publish.call_args_list] == [40_000_000, 60_000_000]
+        assert all(value == 0.0 for value in node._publish.call_args.args[1])
+        assert all(target.position_deg == 0.0 for target in node._commands._targets.values())
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
 
 
 @pytest.mark.skipif(not HAS_ROS, reason="Requires the installed PiPlus MJCF and ROS motion module")
 def test_client_gains_equal_the_compiled_native_actuators():
     import mujoco
     from ament_index_python.packages import get_package_share_directory
-
     from bitbots_mujoco_sim.rcssservermj_node import _native_gains
 
     path = Path(get_package_share_directory("bitbots_mujoco_sim")) / "xml" / "pi_plus.xml"
@@ -85,8 +155,17 @@ def test_rgbd_publishes_synchronised_left_eye_messages():
     from bitbots_mujoco_sim.rcssservermj_protocol import RgbdFrame
 
     peer = SimpleNamespace(_rgb_image=Mock(), _depth_image=Mock(), _camera_info=Mock())
-    frame = RgbdFrame("rgbd", 42, 1_250_000_000, 2, 1, (2.0, 3.0, 1.0, 0.5), 0.001,
-                      b"\x00\x01\x02\x03\x04\x05", struct.pack("<2H", 1500, 0))
+    frame = RgbdFrame(
+        "rgbd",
+        42,
+        1_250_000_000,
+        2,
+        1,
+        (2.0, 3.0, 1.0, 0.5),
+        0.001,
+        b"\x00\x01\x02\x03\x04\x05",
+        struct.pack("<2H", 1500, 0),
+    )
     RcssServerMotion._publish_rgbd(peer, frame)
     rgb = peer._rgb_image.publish.call_args.args[0]
     depth = peer._depth_image.publish.call_args.args[0]
@@ -111,7 +190,7 @@ def test_invalid_text_payload_replies_safely_and_next_packet_is_processed(monkey
     stopping = Event()
     sample = "(time (now 1.5))(quat (n torso_quat)(q 1 0 0 0))"
     sample += "(GYR (n torso_gyro)(rt 0 0 0))(ACC (n torso_acc)(a 0 0 9.81))"
-    sample += "".join(f"(HJ (n {joint.sensor})(ax 0)(vx 0))" for joint in JOINTS)
+    sample += "".join(f"(HJ (n {joint.sensor})(ax 0)(vx 0))" for joint in (LEGACY_JOINTS if rgbd else JOINTS))
     packets = iter([b"\xff", sample.encode("ascii")])
 
     def receive(connection, limit):
@@ -125,7 +204,15 @@ def test_invalid_text_payload_replies_safely_and_next_packet_is_processed(monkey
     connection.__enter__.return_value = connection
     monkeypatch.setattr(rcssservermj_node, "receive_payload", receive)
     monkeypatch.setattr(rcssservermj_node.socket, "create_connection", Mock(return_value=connection))
-    rclpy.init(args=["--ros-args", "-p", f"enable_rgbd:={str(rgbd).lower()}"])
+    rclpy.init(
+        args=[
+            "--ros-args",
+            "-p",
+            f"enable_rgbd:={str(rgbd).lower()}",
+            "-p",
+            f"server_model:={'PiPlus' if rgbd else 'BitBotsPiPlus'}",
+        ]
+    )
     node = None
     try:
         node = rcssservermj_node.RcssServerMotion()
@@ -134,7 +221,8 @@ def test_invalid_text_payload_replies_safely_and_next_packet_is_processed(monkey
         node.run(stopping)
         assert [call.kwargs["valid_feedback"] for call in node._send_reply.call_args_list] == [False, True]
         assert [call.args[0] for call in connection.settimeout.call_args_list] == [
-            node.startup_socket_timeout, node.socket_timeout
+            node.startup_socket_timeout,
+            node.socket_timeout,
         ]
         assert node._publish.call_args.args[0].time_ns == 1_500_000_000
     finally:

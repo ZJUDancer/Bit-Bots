@@ -50,12 +50,14 @@ class RgbdFrame:
     depth: bytes
 
 
-def init_message(team: str, player_number: int) -> str:
+def init_message(team: str, player_number: int, server_model: str = "BitBotsPiPlus") -> str:
     if not _TEAM_NAME.fullmatch(team):
         raise ValueError("team must contain only ASCII letters, digits, underscores, or hyphens")
     if not 1 <= player_number <= 99:
         raise ValueError("player_number must be between 1 and 99 and fit the server's roster")
-    return f"(init PiPlus {team} {player_number})"
+    if server_model not in {"BitBotsPiPlus", "PiPlus"}:
+        raise ValueError(f"Unsupported server_model: {server_model!r}")
+    return f"(init {server_model} {team} {player_number})"
 
 
 def send_packet(connection: socket.socket, payload: str) -> None:
@@ -63,17 +65,35 @@ def send_packet(connection: socket.socket, payload: str) -> None:
     connection.sendall(_LENGTH.pack(len(data)) + data)
 
 
-def initial_beam_message(packet: str, pose: list[float], *, team: str | None = None) -> str:
-    """Encode the configured Initial pose. RCSSServerMJ accepts world y on the wire."""
+def initial_beam_message(
+    packet: str, pose: list[float], *, team: str | None = None, server_model: str = "BitBotsPiPlus"
+) -> str:
+    """Encode an Initial-only pose according to the selected server contract."""
     if len(pose) != 3 or not all(math.isfinite(value) for value in pose):
         raise ValueError("initial_beam needs finite x, y and yaw in degrees")
     games = [node for node in parse_sexpressions(packet) if node and node[0] == "GS"]
-    if len(games) != 1 or _field(games[0], "s") != ["initial"]:
+    if server_model not in {"BitBotsPiPlus", "PiPlus"}:
+        raise ValueError(f"Unsupported server_model: {server_model!r}")
+    state_field, initial = ("pm", "Initial") if server_model == "BitBotsPiPlus" else ("s", "initial")
+    if len(games) != 1 or _field(games[0], state_field) != [initial]:
         raise ProtocolError("Configured initial beam requires server state Initial; no in-play teleport is allowed")
     x, y, yaw = pose
+    if server_model == "BitBotsPiPlus":
+        # This server transforms both x/y and yaw for the right team itself.
+        if team is not None:
+            names = []
+            for child in games[0][1:]:
+                if isinstance(child, list) and child and child[0] in {"tl", "tr"}:
+                    if len(child) != 2 or not isinstance(child[1], str):
+                        raise ProtocolError("Initial placement needs atomic server team names")
+                    names.append(child[1])
+            if names.count(team) != 1:
+                raise ProtocolError(f"Initial placement needs a server team record for {team!r}")
+        return f"(beam {x:.9g} {y:.9g} {yaw:.9g})"
     if team is not None and y:
         teams = [
-            node for node in games[0][1:]
+            node
+            for node in games[0][1:]
             if isinstance(node, list) and node and node[0] == "TI" and _field(node, "n") == [team]
         ]
         if len(teams) != 1:
@@ -194,8 +214,22 @@ def parse_rgbd(payload: bytes) -> RgbdFrame:
         raise ProtocolError("truncated RGB-D header")
     # RGB-D v1 header is little-endian. The four-byte outer TCP length is big-endian.
     (
-        magic, version, flags, header_size, timestamp, frame_id, width, height,
-        fx, fy, cx, cy, scale, rgb_size, depth_size, name_size,
+        magic,
+        version,
+        flags,
+        header_size,
+        timestamp,
+        frame_id,
+        width,
+        height,
+        fx,
+        fy,
+        cx,
+        cy,
+        scale,
+        rgb_size,
+        depth_size,
+        name_size,
     ) = _RGBD_HEADER.unpack_from(payload)
     if (magic, version, flags) != (RGBD_MAGIC, 1, 3):
         raise ProtocolError("expected RGB-D v1 with RGB8 and depth")
@@ -213,7 +247,7 @@ def parse_rgbd(payload: bytes) -> RgbdFrame:
     if time_ns >= 2**31 * 10**9:
         raise ProtocolError("RGB-D capture time is outside the ROS timestamp range")
     try:
-        name = payload[_RGBD_HEADER.size:header_size].decode("ascii")
+        name = payload[_RGBD_HEADER.size : header_size].decode("ascii")
     except UnicodeDecodeError as exc:
         raise ProtocolError("invalid RGB-D camera name") from exc
     depth_offset = header_size + rgb_size

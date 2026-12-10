@@ -18,7 +18,7 @@ class JointMapping:
 
 
 # The server uses the native MJCF axes and absolute qpos values.
-JOINTS = (
+LEGACY_JOINTS = (
     JointMapping("head_yaw_joint", "q_hj1", "he1"),
     JointMapping("head_pitch_joint", "q_hj2", "he2"),
     JointMapping("r_shoulder_pitch_joint", "q_raj1", "rae1"),
@@ -42,29 +42,46 @@ JOINTS = (
     JointMapping("l_ankle_pitch_joint", "q_llj5", "lle5"),
     JointMapping("l_ankle_roll_joint", "q_llj6", "lle6"),
 )
-_BY_NAME = {joint.name: joint for joint in JOINTS}
-_EXPECTED_SENSORS = {joint.sensor for joint in JOINTS}
+# Both models use native joint coordinates, but expose different wire names.
+JOINTS = tuple(
+    JointMapping(joint.name, "q_" + joint.name.removesuffix("_joint"), joint.name.removesuffix("_joint"))
+    for joint in LEGACY_JOINTS
+)
 
 
-def joint_feedback(frame: MotionPerception) -> tuple[list[float], list[float], list[float]]:
+def model_joints(server_model: str, *, enable_rgbd: bool = False) -> tuple[JointMapping, ...]:
+    """Select an explicit model contract; never guess from partial feedback."""
+    if server_model == "BitBotsPiPlus":
+        if enable_rgbd:
+            raise ValueError("BitBotsPiPlus on the model-only server has no RGB-D interface; use symbolic vision")
+        return JOINTS
+    if server_model == "PiPlus":
+        return LEGACY_JOINTS
+    raise ValueError(f"Unsupported server_model: {server_model!r}")
+
+
+def joint_feedback(
+    frame: MotionPerception, joints: Sequence[JointMapping] = JOINTS
+) -> tuple[list[float], list[float], list[float]]:
     """Return native joint positions, velocities, and available efforts in rad, rad/s, and Nm."""
-    missing = _EXPECTED_SENSORS - frame.joints.keys()
+    expected_sensors = {joint.sensor for joint in joints}
+    missing = expected_sensors - frame.joints.keys()
     if missing:
         raise ProtocolError(f"PiPlus joint feedback missing: {', '.join(sorted(missing))}")
-    unexpected = frame.joints.keys() - _EXPECTED_SENSORS
+    unexpected = frame.joints.keys() - expected_sensors
     if unexpected:
         raise ProtocolError(
             f"Unexpected PiPlus joint feedback: {', '.join(sorted(unexpected))}. Load the native Pi Plus model."
         )
     positions, velocities = [], []
-    for joint in JOINTS:
+    for joint in joints:
         position, velocity = frame.joints[joint.sensor]
         positions.append(math.radians(position))
         velocities.append(math.radians(velocity))
     # JointState requires every effort to match its joint by index, or an empty array.
     efforts = (
-        [frame.joint_efforts[joint.sensor] for joint in JOINTS]
-        if all(joint.sensor in frame.joint_efforts for joint in JOINTS)
+        [frame.joint_efforts[joint.sensor] for joint in joints]
+        if all(joint.sensor in frame.joint_efforts for joint in joints)
         else []
     )
     return positions, velocities, efforts
@@ -89,10 +106,12 @@ class MotorCommands:
         self,
         default_gains: Mapping[str, tuple[float, float]],
         timeout: float,
+        joints: Sequence[JointMapping] = JOINTS,
     ):
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("command_timeout must be a finite positive duration")
-        if _BY_NAME.keys() - default_gains.keys():
+        self._by_name = {joint.name: joint for joint in joints}
+        if self._by_name.keys() - default_gains.keys():
             raise ValueError("native MuJoCo model is missing default gains for PiPlus joints")
         self._default_gains = default_gains
         self._timeout = timeout
@@ -123,7 +142,7 @@ class MotorCommands:
         if self._received_command or self._startup_deadline is not None:
             return False
         self._startup_deadline = now + duration
-        self._targets = self._position_targets(tuple(_BY_NAME), positions, (), (), self._startup_deadline)
+        self._targets = self._position_targets(tuple(self._by_name), positions, (), (), self._startup_deadline)
         return True
 
     def startup_hold_expired(self, now: float) -> bool:
@@ -144,7 +163,7 @@ class MotorCommands:
 
         updates = {}
         for index, (name, position) in enumerate(zip(names, positions, strict=True)):
-            joint = _BY_NAME.get(name)
+            joint = self._by_name.get(name)
             if joint is None:
                 raise ValueError(f"unsupported PiPlus joint in command: {name!r}")
             if not math.isfinite(position):
