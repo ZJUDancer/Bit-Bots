@@ -106,9 +106,13 @@ pixi run -e default python \
 The script starts its own simulator and test clients and cleans up its processes.
 It writes frame statistics, images and process logs under the client's `log/`.
 
-The native stand/walk/stop probe is `test/check_canonical_policy.py`; supply the
-server checkout, its Python executable and a log directory. Use an unused explicit
-ROS domain and the same Cyclone DDS environment as the local match runner.
+Run `test/check_canonical_policy.py` with the server checkout, its Python executable
+and a log directory. Use an unused ROS domain and the same Cyclone DDS environment
+as the local match runner. It checks HCM standing, follows a 3 m goal using the
+default path controller and symbolic localization, then measures the settled
+position and stop motion. Server pose is used for scoring. The probe also logs
+the localization pose and motion odometry, with odometry aligned once at walk
+start for comparison.
 
 The finite headless Small 4v4 check is
 `../bitbots_macao_match/test/check_canonical_match.py`; supply the client checkout,

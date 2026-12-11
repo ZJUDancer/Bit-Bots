@@ -33,6 +33,7 @@
 
   <test_depend>ament_cmake_mypy</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <test_depend>xacro</test_depend>
 
   <export>
     <bitbots_documentation>

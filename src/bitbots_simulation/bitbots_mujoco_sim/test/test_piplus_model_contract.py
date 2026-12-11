@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import xacro
 from bitbots_mujoco_sim.rcssservermj_piplus import (
     JOINTS,
     MotorCommands,
@@ -29,23 +30,10 @@ def models():
     return mujoco, server, native
 
 
-def selected_urdf_joints(symbolic):
-    # Inspect only the two explicit xacro branches. This is a structural/FK test,
-    # not a replacement for expanding the file with xacro in the Linux workspace.
-    root = ET.parse(REPOSITORY / "src/bitbots_robot/piplus_description/urdf/pi_plus_22dof.urdf.xacro").getroot()
-    namespace = "{http://www.ros.org/wiki/xacro}"
-
-    def visit(node):
-        if node.tag in {namespace + "if", namespace + "unless"}:
-            assert node.get("value") == "$(arg dancer_camera)"
-            if symbolic != (node.tag == namespace + "if"):
-                return
-        if node.tag == "joint":
-            yield node
-        for child in node:
-            yield from visit(child)
-
-    return list(visit(root))
+def selected_urdf_joints(simulation):
+    path = REPOSITORY / "src/bitbots_robot/piplus_description/urdf/pi_plus_22dof.urdf.xacro"
+    mappings = {"left_eye_frame": "dancer_camera_optical_frame"} if simulation else {}
+    return ET.fromstring(xacro.process_file(str(path), mappings=mappings).toxml()).findall("joint")
 
 
 def urdf_transforms(mujoco, joints, angles):
@@ -167,18 +155,16 @@ def test_urdf_does_not_gain_a_waist(symbolic):
     assert any(joint.get("name") == "torso_joint" for joint in joints)
 
 
-def test_simulation_uses_the_left_eye_offset():
-    joints = {joint.get("name"): joint for joint in selected_urdf_joints(True)}
-    simulation_eye = joints["dancer_camera_optical_joint"]
-    left_eye = joints["camera_joint_left_uncalibrated"]
-    right_eye = joints["camera_joint_right_uncalibrated"]
-    assert simulation_eye.find("parent").get("link") == left_eye.find("parent").get("link")
-
-    def position(joint):
-        return np.fromstring(joint.find("origin").get("xyz"), sep=" ")
-
-    np.testing.assert_array_equal(position(simulation_eye), position(left_eye))
-    assert position(simulation_eye)[1] > position(right_eye)[1]
+def test_simulation_reuses_the_left_eye_transform():
+    sim_joints = {joint.get("name"): joint for joint in selected_urdf_joints(True)}
+    real_joints = {joint.get("name"): joint for joint in selected_urdf_joints(False)}
+    assert sim_joints.keys() == real_joints.keys()
+    sim_eye = sim_joints["camera_joint_left_uncalibrated"]
+    real_eye = real_joints["camera_joint_left_uncalibrated"]
+    assert sim_eye.find("parent").attrib == real_eye.find("parent").attrib
+    assert sim_eye.find("origin").attrib == real_eye.find("origin").attrib
+    assert sim_eye.find("child").get("link") == "dancer_camera_optical_frame"
+    assert real_eye.find("child").get("link") == "camera_optical_frame_left_uncalibrated"
 
 
 def test_rgbd_camera_contract_only_when_selected_server_provides_one(models):

@@ -57,7 +57,7 @@ pixi run -e default ros2 launch bitbots_macao_vision piplus_motion_vision.launch
 这个入口启动真实运动策略，仿真机器人会执行 HCM 的准备动作，随后消费运动指令。
 仅用于仿真；它不启动真实机器人硬件。
 
-联合入口启用 `dancer_camera`，将 `dancer_camera_optical_frame` 挂在原生 `camera_link` 下，
+联合入口用 `left_eye_frame` 将原生 URDF 左目 frame 命名为 `dancer_camera_optical_frame`，
 位姿对应 Server 的 `camera` site 和 `rgbd` 相机。普通机器人描述沿用默认的相机配置。
 若外部已有 `robot_state_publisher`，设置 `publish_robot_description:=false`，并确认外部模型
 已启用同一相机分支；不要生成重复 TF。
