@@ -58,4 +58,5 @@ def test_vision_mode_selects_one_producer(mode, monkeypatch):
         for entity in description.entities
         if isinstance(entity, Node) and (entity.condition is None or entity.condition.evaluate(context))
     ]
-    assert len(active_nodes) == (1 if rgbd else 2)
+    # The robot state publisher is now owned by the shared description include.
+    assert len(active_nodes) == (0 if rgbd else 1)

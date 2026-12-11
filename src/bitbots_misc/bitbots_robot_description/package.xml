@@ -20,6 +20,7 @@
     <depend>bitbots_docs</depend>
     <depend>bitbots_extrinsic_calibration</depend>
     <depend>robot_state_publisher</depend>
+    <exec_depend>piplus_description</exec_depend>
     <depend>xacro</depend>
 
     <export>
