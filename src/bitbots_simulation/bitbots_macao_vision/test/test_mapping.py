@@ -61,3 +61,16 @@ class MappingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeamIdentityTest(unittest.TestCase):
+    def test_home_away_indices_are_resolved_by_gs_names(self):
+        from bitbots_macao_vision.mapping import observed_team_attribute
+        for own, expected in (("Blue", [1, 2]), ("Red", [2, 1])):
+            frame = convert("(time (now 1))(GS (TI (n Blue))(TI (n Red)))(See "
+                            "(P (team 0)(id 2)(head (pol 1 0 0)))"
+                            "(P (team 1)(id 2)(head (pol 2 0 0))))")
+            assert [observed_team_attribute(p, own, frame["server_teams"])
+                    for p in frame["players"]] == expected
+        assert observed_team_attribute({"team": ["0"]}, "Blue", []) == 0
+        assert observed_team_attribute({"team": ["unknown"]}, "Blue", [["Blue"], ["Red"]]) == 0

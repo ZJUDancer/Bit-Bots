@@ -23,6 +23,7 @@ def convert(text):
     roots = parse(text)
     result = {
         "sim_time": None,
+        "server_teams": [],
         "has_see": False,
         "frame_id": PIPLUS_LEFT_EYE_FRAME,
         "balls": [],
@@ -43,6 +44,8 @@ def convert(text):
             if tag == "time":
                 result["sim_time"] = numbers(values(node, "now"), 1)[0]
             elif tag == "GS":
+                result["server_teams"] = [values(item, "n") for item in node[1:]
+                                          if isinstance(item, list) and item and item[0] == "TI"]
                 result["game"] = {
                     "phase": values(node, "gp"),
                     "state": values(node, "s"),
@@ -110,3 +113,16 @@ def convert(text):
         "motors_and_imu": "outside_visual_scope",
     }
     return result
+
+
+def observed_team_attribute(player, own_team, server_teams):
+    """Map server HOME/AWAY indices, never colors or numeric client team IDs."""
+    if len(player["team"]) != 1 or len(server_teams) != 2:
+        return 0
+    names = [entry[0] if len(entry) == 1 else None for entry in server_teams]
+    if own_team not in names or len(set(names)) != 2:
+        return 0
+    wire = player["team"][0]
+    if wire not in ("0", "1"):
+        return 0
+    return 1 if names[int(wire)] == own_team else 2

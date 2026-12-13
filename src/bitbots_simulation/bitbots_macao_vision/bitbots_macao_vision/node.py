@@ -18,7 +18,7 @@ from std_msgs.msg import Header, String
 from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from .mapping import convert
+from .mapping import convert, observed_team_attribute
 
 
 class VisionAdapter(Node):
@@ -136,8 +136,7 @@ class VisionAdapter(Node):
             robot.bb.center.orientation.w = 1.0  # Axis-aligned observed bounds.
             robot.confidence.confidence = -1.0
             own_team = self.get_parameter("own_team").value
-            if own_team and len(player["team"]) == 1:
-                robot.attributes.team = 1 if player["team"][0] == own_team else 2
+            robot.attributes.team = observed_team_attribute(player, own_team, frame["server_teams"])
             if len(player["id"]) == 1 and player["id"][0].isdigit() and 1 <= int(player["id"][0]) <= 255:
                 robot.attributes.player_number = int(player["id"][0])
             robots.robots.append(robot)
