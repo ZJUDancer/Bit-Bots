@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import pytest
 from bitbots_mujoco_sim.rcssservermj_camera import native_camera_intrinsics
 

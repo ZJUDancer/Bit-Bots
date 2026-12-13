@@ -107,6 +107,13 @@ class MotorCommands:
         self._startup_deadline: float | None = None
         self._received_command = False
 
+    def reset(self) -> None:
+        """Forget pre-placement targets and require a new controller command."""
+        self._targets.clear()
+        self._enabled.clear()
+        self._startup_deadline = None
+        self._received_command = False
+
     def update(
         self,
         names: Sequence[str],

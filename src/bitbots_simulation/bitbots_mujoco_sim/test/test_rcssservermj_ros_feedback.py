@@ -43,7 +43,7 @@ def test_initial_placement_waits_for_fresh_feedback_and_sends_one_reply(monkeypa
     def sample(timestamp, angle):
         return (
             f"(time (now {timestamp}))(GS (gp first_half)(s initial)(TI (n BitBots))(TI (n Rival)))"
-            "(quat (n torso_quat)(q 1 0 0 0))(GYR (n torso_gyro)(rt 0 0 0))"
+            "(pos (n torso_pos)(p -2 1 0.385))(quat (n torso_quat)(q 0.7071067811865476 0 0 -0.7071067811865476))(GYR (n torso_gyro)(rt 0 0 0))"
             "(ACC (n torso_acc)(a 0 0 9.81))"
             + "".join(f"(HJ (n {joint.sensor})(ax {angle})(vx 0))" for joint in JOINTS)
         ).encode("ascii")
@@ -70,7 +70,8 @@ def test_initial_placement_waits_for_fresh_feedback_and_sends_one_reply(monkeypa
         node._publish = Mock()
         node.run(stopping)
         assert sent[0] == "(init PiPlus BitBots 1)"
-        assert sent[1] == "(beam -2 1 -90)(syn)"
+        assert sent[1].startswith("(beam -2 1 -90)")
+        assert sent[1].count("(syn)") == 1
         assert len(sent) == 4  # registration and exactly one reply per sample
         assert sum("(beam " in message for message in sent) == 1
         assert [call.args[0].time_ns for call in node._publish.call_args_list] == [40_000_000, 60_000_000]
@@ -180,7 +181,7 @@ def test_rgbd_publishes_synchronised_left_eye_messages():
 
 @pytest.mark.skipif(not HAS_ROS, reason="Requires built project ROS messages in Linux Pixi")
 @pytest.mark.parametrize("rgbd", [False, True])
-def test_invalid_text_payload_replies_safely_and_next_packet_is_processed(monkeypatch, rgbd):
+def test_invalid_text_recovers_only_when_no_image_announcements_can_be_lost(monkeypatch, rgbd):
     from threading import Event
 
     import rclpy
@@ -215,6 +216,12 @@ def test_invalid_text_payload_replies_safely_and_next_packet_is_processed(monkey
         node = rcssservermj_node.RcssServerMotion()
         node._send_reply = Mock()
         node._publish = Mock()
+        if rgbd:
+            with pytest.raises(rcssservermj_node.ProtocolError, match="incomplete RGB-D sensor cycle"):
+                node.run(stopping)
+            node._send_reply.assert_not_called()
+            node._publish.assert_not_called()
+            return
         node.run(stopping)
         assert [call.kwargs["valid_feedback"] for call in node._send_reply.call_args_list] == [False, True]
         assert [call.args[0] for call in connection.settimeout.call_args_list] == [

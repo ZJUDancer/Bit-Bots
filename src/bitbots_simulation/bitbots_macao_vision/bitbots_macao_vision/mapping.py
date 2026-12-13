@@ -44,8 +44,9 @@ def convert(text):
             if tag == "time":
                 result["sim_time"] = numbers(values(node, "now"), 1)[0]
             elif tag == "GS":
-                result["server_teams"] = [values(item, "n") for item in node[1:]
-                                          if isinstance(item, list) and item and item[0] == "TI"]
+                result["server_teams"] = [
+                    values(item, "n") for item in node[1:] if isinstance(item, list) and item and item[0] == "TI"
+                ]
                 result["game"] = {
                     "phase": values(node, "gp"),
                     "state": values(node, "s"),

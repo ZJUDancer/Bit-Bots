@@ -122,8 +122,25 @@ protocol. It does not add an automatic-kickoff implementation to the server.
 
 ## Questions that require team coordination
 
-- Arbitrary side changes / reconnecting after halftime: GS has no team-side
-  field. The current supported initial placement is a fresh first-half match.
+- Configured placement now runs once per regular/extra-time phase, only in
+  Initial. It uses the server's HOME/AWAY order and canonical phase changes to
+  resolve sides, then waits for a newer torso-position/orientation sample to
+  confirm the beam. Own absolute pose is used for that confirmation only.
+  Arbitrary manual side changes are not advertised in GS and cannot be inferred
+  from phase alone. Joining during active play does not trigger a beam.
+- Initial placement clears earlier motor targets and rejects commands stamped
+  before confirmation. This is not complete recovery of localization, odometry
+  and behavior after an arbitrary relocation or repeated penalty placement.
+- The adapter drains all announced RGB-D frames before replying, preserves
+  capture timestamps and rejects repeated, future or mismatched frames. An
+  unavailable selected image stream raises an explicit error; it does not
+  silently switch to See.
+- Native HCM publishes partial commands from animations and learned control on
+  different schedules. The adapter validates sensor/placement timestamp bounds
+  and keeps native command-expiry behavior. It does not freeze simulation time
+  while waiting for an exact-stamped command on every cycle: that prevents the
+  native startup animation's simulated-time wait from completing. Full
+  deterministic coordination across native producers remains unverified.
 - Team UDP communication is outside the simulator's speaker channel. The server
   message budget is supplied, but whether external UDP must consume it needs a
   competition policy; this adapter does not invent debits or bypass the budget.

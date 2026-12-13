@@ -231,6 +231,7 @@ try:
         if first is None:
             first = time.monotonic()
         command = JointCommand()
+        command.header = latest["joints"].header
         command.joint_names = list(latest["joints"].name)
         command.positions = list(latest["joints"].position)
         command.positions[command.joint_names.index("head_yaw_joint")] = 0.15

@@ -3,13 +3,12 @@
 import json
 import struct
 import time
+from collections import deque
 from pathlib import Path
 
+import rclpy
 from ament_index_python.packages import get_package_share_directory
 from bitbots_mujoco_sim.rcssservermj_camera import native_camera_intrinsics
-from collections import deque
-
-import rclpy
 from bitbots_mujoco_sim.rcssservermj_piplus import PIPLUS_LEFT_EYE_FRAME
 from geometry_msgs.msg import PointStamped
 from rclpy.duration import Duration
@@ -109,12 +108,18 @@ class VisionAdapter(Node):
 
     def publish_visual(self, frame, header):
         width, height, fx, fy, cx, cy = self.camera_geometry
-        self.camera_info.publish(CameraInfo(
-            header=header, width=width, height=height, distortion_model="plumb_bob", d=[0.0] * 5,
-            k=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0],
-            r=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-            p=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
-        ))
+        self.camera_info.publish(
+            CameraInfo(
+                header=header,
+                width=width,
+                height=height,
+                distortion_model="plumb_bob",
+                d=[0.0] * 5,
+                k=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0],
+                r=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                p=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+            )
+        )
         balls = BallArray()
         balls.header = header
         for item in frame["balls"]:
@@ -162,7 +167,9 @@ class VisionAdapter(Node):
         }
         if self.get_parameter("publish_sparse_line_cloud").value:
             if len(self.pending_lines) == self.pending_lines.maxlen:
-                self.get_logger().warning("Sparse line TF queue full; dropping oldest acquisition", throttle_duration_sec=2.0)
+                self.get_logger().warning(
+                    "Sparse line TF queue full; dropping oldest acquisition", throttle_duration_sec=2.0
+                )
             self.pending_lines.append((time.monotonic(), header, [item["center"] for item in frame["intersections"]]))
         clouds = {key: self.cloud(points, header) for key, points in point_sets.items()}
         observed = String()
@@ -206,12 +213,16 @@ class VisionAdapter(Node):
                 if time.monotonic() - received < 0.5:
                     return
                 self.pending_lines.popleft()
-                self.get_logger().warning("Dropped sparse line frame waiting for acquisition-time TF", throttle_duration_sec=2.0)
+                self.get_logger().warning(
+                    "Dropped sparse line frame waiting for acquisition-time TF", throttle_duration_sec=2.0
+                )
                 continue
             try:
                 transform = self.line_tf.lookup_transform(target, header.frame_id, stamp)
             except TransformException as error:
-                self.get_logger().warning(f"Sparse line TF changed while processing: {error}", throttle_duration_sec=2.0)
+                self.get_logger().warning(
+                    f"Sparse line TF changed while processing: {error}", throttle_duration_sec=2.0
+                )
                 self.pending_lines.popleft()
                 continue
             converted = []

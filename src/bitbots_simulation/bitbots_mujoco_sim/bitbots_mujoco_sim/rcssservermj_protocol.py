@@ -71,27 +71,9 @@ def initial_beam_message(packet: str, pose: list[float], *, team: str | None = N
     if len(games) != 1 or _field(games[0], "s") != ["initial"]:
         raise ProtocolError("Configured initial beam requires server state Initial; no in-play teleport is allowed")
     x, y, yaw = pose
-    if team is not None and y:
-        teams = [
-            node
-            for node in games[0][1:]
-            if isinstance(node, list) and node and node[0] == "TI" and _field(node, "n") == [team]
-        ]
-        if len(teams) != 1:
-            raise ProtocolError(f"Initial placement needs one server team record for {team!r}")
-        # Canonical Macao GS serializes HOME then AWAY, and initializes HOME
-        # on the left. No side field is transmitted. Only support the known
-        # first-half opening mapping, not an inferred half-time side change.
-        if _field(games[0], "gp") != ["first_half"]:
-            raise ProtocolError("Canonical initial placement needs first_half; side changes are not on the wire")
-        records = [node for node in games[0][1:] if isinstance(node, list) and node and node[0] == "TI"]
-        if len(records) != 2:
-            raise ProtocolError("Canonical initial placement needs HOME and AWAY team records")
-        side = ["left" if records.index(teams[0]) == 0 else "right"]
-        if side == ["right"]:
+    if team is not None:
+        if not team_is_left(games[0], team):
             y = -y
-        elif side != ["left"]:
-            raise ProtocolError("Initial placement needs a valid server team side")
     return f"(beam {x:.9g} {y:.9g} {yaw:.9g})"
 
 
@@ -298,3 +280,39 @@ def parse_motion_perception(packet: str) -> MotionPerception:
     return MotionPerception(
         round(timestamps[0] * 1_000_000_000), joints, torso["quat"], torso["GYR"], torso["ACC"], joint_efforts
     )
+
+
+def team_is_left(game: SExpression, team: str) -> bool:
+    """Canonical HOME begins left; phase changes swap sides, not identities."""
+    records = [n for n in game[1:] if isinstance(n, list) and n and n[0] == "TI"]
+    own = [i for i, n in enumerate(records) if _field(n, "n") == [team]]
+    phases = {"first_half": False, "second_half": True, "first_extra_half": False, "second_extra_half": True}
+    phase = _field(game, "gp")
+    if len(records) != 2 or len(own) != 1 or len(phase) != 1 or not isinstance(phase[0], str) or phase[0] not in phases:
+        raise ProtocolError("Placement needs two HOME/AWAY records and a regular game phase")
+    return (own[0] == 0) != phases[phase[0]]
+
+
+def receive_rgbd_cycle(
+    connection: socket.socket,
+    packet: str,
+    sensor_time_ns: int,
+    last_capture_ns: int | None,
+    sensor_name: str,
+) -> tuple[list[RgbdFrame], int | None]:
+    """Consume every announced frame before the caller can acknowledge the cycle."""
+    pending = rgbd_announcements(packet)
+    frames = []
+    for _ in range(len(pending)):
+        frame = parse_rgbd(receive_payload(connection, MAX_RGBD_FRAME_BYTES))
+        key = (frame.name, frame.frame_id)
+        if key not in pending or frame.name != sensor_name:
+            raise ProtocolError("RGB-D frame does not match this cycle's announcements")
+        pending.remove(key)
+        if last_capture_ns is not None and frame.time_ns <= last_capture_ns:
+            raise ProtocolError("RGB-D capture timestamp did not increase")
+        if frame.time_ns > sensor_time_ns:
+            raise ProtocolError("RGB-D capture is newer than its sensor delivery")
+        last_capture_ns = frame.time_ns
+        frames.append(frame)
+    return frames, last_capture_ns

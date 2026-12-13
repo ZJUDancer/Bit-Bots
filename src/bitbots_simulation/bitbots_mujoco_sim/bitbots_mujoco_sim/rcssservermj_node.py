@@ -29,6 +29,7 @@ from bitbots_mujoco_sim.rcssservermj_piplus import (
     MotorCommands,
     joint_feedback,
 )
+from bitbots_mujoco_sim.rcssservermj_placement import InitialPlacement
 from bitbots_mujoco_sim.rcssservermj_protocol import (
     MAX_RGBD_FRAME_BYTES,
     MAX_TEXT_FRAME_BYTES,
@@ -39,10 +40,9 @@ from bitbots_mujoco_sim.rcssservermj_protocol import (
     ServerRejectedError,
     decode_perception,
     init_message,
-    initial_beam_message,
     parse_motion_perception,
-    parse_rgbd,
     receive_payload,
+    receive_rgbd_cycle,
     rgbd_announcements,
     send_packet,
 )
@@ -100,6 +100,9 @@ class RcssServerMotion(Node):
             raise ValueError(
                 "PiPlus startup pose hold requires an explicit initial_beam; spawn refs are not a reset pose"
             )
+        self._placement_waiting = False
+        self._command_epoch_ns = None
+        self._latest_sample_ns = None
         self._commands = MotorCommands(_native_gains(), command_timeout)
         self._command_lock = Lock()
         self._connection_lock = Lock()
@@ -123,6 +126,15 @@ class RcssServerMotion(Node):
     def _on_command(self, command: JointCommand) -> None:
         try:
             with self._command_lock:
+                if self._placement_waiting:
+                    raise ValueError("joint_command arrived before Initial placement confirmation")
+                stamp = command.header.stamp.sec * 1_000_000_000 + command.header.stamp.nanosec
+                if self._command_epoch_ns is not None and stamp <= self._command_epoch_ns:
+                    raise ValueError("joint_command predates the confirmed placement")
+                if self._latest_sample_ns is not None and (
+                    stamp > self._latest_sample_ns or self._latest_sample_ns - stamp > 500_000_000
+                ):
+                    raise ValueError("joint_command timestamp is outside the current sensor window")
                 self._commands.update(command.joint_names, command.positions, command.kp, command.kd, time.monotonic())
         except ValueError as exc:
             self.get_logger().warning(f"Dropped joint_command: {exc}", throttle_duration_sec=2.0)
@@ -194,8 +206,9 @@ class RcssServerMotion(Node):
         self.get_logger().info(f"Connecting to RCSSServerMJ at {self.host}:{self.port} with {self._init}")
         last_sample_ns = None
         invalid_since = None
-        placement_sent = False
-        pending_rgbd: set[tuple[str, int]] = set()
+        placement = InitialPlacement(self.team, self.initial_beam)
+        last_capture_ns = None
+        last_rgbd_sample_ns = None
         last_image_at = None
         next_subscription = "(rgbd 1 rgb 1)" if self._enable_rgbd else ""
         max_frame_bytes = MAX_RGBD_FRAME_BYTES if self._enable_rgbd else MAX_TEXT_FRAME_BYTES
@@ -210,23 +223,8 @@ class RcssServerMotion(Node):
                 payload = receive_payload(connection, max_frame_bytes)
                 if stopping.is_set() or not rclpy.ok():
                     break
-                if self._enable_rgbd and payload.startswith(RGBD_MAGIC):
-                    try:
-                        frame = parse_rgbd(payload)
-                        key = (frame.name, frame.frame_id)
-                        if frame.name != PIPLUS_RGBD_SENSOR:
-                            raise ProtocolError(
-                                f"expected PiPlus left-eye camera {PIPLUS_RGBD_SENSOR!r}, got {frame.name!r}"
-                            )
-                        if key not in pending_rgbd:
-                            raise ProtocolError(f"unannounced RGB-D frame {key}")
-                        pending_rgbd.remove(key)
-                        self._publish_rgbd(frame)
-                        last_image_at = time.monotonic()
-                    except ProtocolError as exc:
-                        self.get_logger().warning(f"Dropped RGB-D frame: {exc}", throttle_duration_sec=2.0)
-                    continue
-                pending_rgbd.clear()
+                if payload.startswith(RGBD_MAGIC):
+                    raise ProtocolError("Unexpected image outside an announced sensor cycle")
                 subscription, next_subscription = next_subscription, ""
                 if subscription:
                     last_image_at = time.monotonic()
@@ -237,6 +235,10 @@ class RcssServerMotion(Node):
                 except ServerRejectedError:
                     raise
                 except ProtocolError as exc:
+                    if self._enable_rgbd:
+                        # Do not acknowledge an incomplete body packet and leave
+                        # its announced images queued for a different cycle.
+                        raise ProtocolError(f"Cannot acknowledge an incomplete RGB-D sensor cycle: {exc}") from exc
                     now = time.monotonic()
                     if invalid_since is None:
                         invalid_since = now
@@ -255,44 +257,67 @@ class RcssServerMotion(Node):
 
                 invalid_since = None
                 time_reversed = last_sample_ns is not None and sample.time_ns < last_sample_ns
-                if last_sample_ns is None:
-                    connection.settimeout(self.socket_timeout)
-                    if self.initial_beam and not placement_sent:
-                        placement = initial_beam_message(packet, self.initial_beam, team=self.team)
-                        # Placement resets joints. This sample describes the pre-placement
-                        # pose: never publish or hold it, and send only one reply this cycle.
-                        send_packet(connection, subscription + placement + "(syn)")
-                        placement_sent = True
-                        self.get_logger().info(
-                            "Sent Initial placement; waiting for post-placement joint and IMU feedback"
+                if time_reversed:
+                    raise ProtocolError("Server time reversed; restart the session instead of mixing old ROS state")
+                frames = []
+                announcements = rgbd_announcements(packet)
+                if announcements and not self._enable_rgbd:
+                    raise ProtocolError("Received images without an RGB-D subscription")
+                if self._enable_rgbd:
+                    frames, last_capture_ns = receive_rgbd_cycle(
+                        connection, packet, sample.time_ns, last_capture_ns, PIPLUS_RGBD_SENSOR
+                    )
+                if frames:
+                    last_image_at = time.monotonic()
+                    last_rgbd_sample_ns = sample.time_ns
+                if self._enable_rgbd:
+                    if last_rgbd_sample_ns is None:
+                        last_rgbd_sample_ns = sample.time_ns
+                    if sample.time_ns - last_rgbd_sample_ns >= 2_000_000_000 or (
+                        last_image_at is not None and time.monotonic() - last_image_at >= self.socket_timeout
+                    ):
+                        raise ProtocolError("Selected RGB-D source stopped updating; no silent See fallback")
+                update = placement.update(packet, sample)
+                if update.phase_changed:
+                    with self._command_lock:
+                        self._commands.reset()
+                        self._command_epoch_ns = sample.time_ns
+                if update.waiting:
+                    # Server beam resets joints to zero. Hold that model-defined reset pose,
+                    # rather than leaving the previous half's actuator targets active.
+                    with self._command_lock:
+                        self._placement_waiting = True
+                        self._commands.hold_initial_pose(
+                            [0.0] * len(JOINTS), time.monotonic(), self.startup_socket_timeout
                         )
-                        continue
-                    self.get_logger().info("Received PiPlus joint and IMU feedback")
+                        hold = self._commands.reply(time.monotonic())
+                    last_sample_ns = sample.time_ns
+                    send_packet(connection, subscription + update.beam + hold)
+                    continue
+                if update.confirmed:
+                    with self._command_lock:
+                        self._commands.reset()
+                        self._placement_waiting = False
+                        self._command_epoch_ns = sample.time_ns
+                    self.get_logger().info("Confirmed Initial placement for " + placement.phase)
+                if last_sample_ns is None or update.confirmed:
+                    connection.settimeout(self.socket_timeout)
                     if self.startup_hold_timeout > 0:
                         with self._command_lock:
-                            holding = self._commands.hold_initial_pose(
-                                positions, time.monotonic(), self.startup_hold_timeout
-                            )
-                        if holding:
-                            self.get_logger().info("Holding first PiPlus pose until the HCM sends joint_command")
-                elif time_reversed:
-                    self.get_logger().warning("Server clock went backwards. Releasing previous motor targets.")
+                            self._commands.hold_initial_pose(positions, time.monotonic(), self.startup_hold_timeout)
+                with self._command_lock:
+                    self._latest_sample_ns = sample.time_ns
                 last_sample_ns = sample.time_ns
-                if self._enable_rgbd and not time_reversed:
-                    try:
-                        pending_rgbd = rgbd_announcements(packet)
-                    except ProtocolError as exc:
-                        self.get_logger().warning(f"Dropped RGB-D announcement: {exc}", throttle_duration_sec=2.0)
-                    if last_image_at is not None and time.monotonic() - last_image_at >= self.socket_timeout:
-                        self.get_logger().warning(
-                            "Waiting for RGB-D frames. Confirm the server started with --rgbd and has a PiPlus camera.",
-                            throttle_duration_sec=2.0,
-                        )
+                for image in frames:
+                    self._publish_rgbd(image)
                 self._publish(sample, positions, velocities, efforts)
                 if self._raw_perceptions is not None:
                     # Forward the same complete packet and timestamp; vision owns no second TCP connection.
                     self._raw_perceptions.publish(String(data=packet))
-                self._send_reply(connection, valid_feedback=not time_reversed, subscription=subscription)
+                # Native HCM animations and RL output have different schedules. Keep
+                # their partial-command semantics; freezing /clock to await every
+                # exact-stamped output would block animation startup.
+                self._send_reply(connection, valid_feedback=True, subscription=subscription)
 
     def interrupt_connection(self):
         """Unblock a pending TCP receive before joining the network worker."""
