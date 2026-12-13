@@ -16,6 +16,8 @@
   <exec_depend>ros2launch</exec_depend>
   <exec_depend>bitbots_mujoco_sim</exec_depend>
   <exec_depend>bitbots_robot_description</exec_depend>
+  <exec_depend>piplus_description</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
   <test_depend>ament_index_python</test_depend>
   <test_depend>python3-pytest</test_depend>
   <export><build_type>ament_python</build_type></export>

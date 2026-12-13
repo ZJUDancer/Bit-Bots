@@ -15,7 +15,7 @@ if HAS_ROS:
     from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
     from rclpy.parameter import Parameter
-    from sensor_msgs.msg import PointCloud2
+    from sensor_msgs.msg import CameraInfo, PointCloud2
     from soccer_vision_3d_msgs.msg import BallArray, MarkingArray, RobotArray
     from std_msgs.msg import String
 
@@ -31,6 +31,8 @@ class SharedClientPipelineTest(unittest.TestCase):
         self.executor.add_node(self.peer)
         self.balls, self.markings, self.observations = [], [], []
         self.robots = []
+        self.camera_infos = []
+        self.peer.create_subscription(CameraInfo, "zed/zed_node/rgb/camera_info", self.camera_infos.append, 5)
         self.peer.create_subscription(BallArray, "balls_relative", self.balls.append, 5)
         self.peer.create_subscription(MarkingArray, "markings_relative", self.markings.append, 5)
         self.peer.create_subscription(String, "rcss/visual_observations", self.observations.append, 5)
@@ -57,8 +59,12 @@ class SharedClientPipelineTest(unittest.TestCase):
 
     def test_upstream_client_to_real_visual_messages(self):
         self.send("(time (now 1.25))(See (B (pol 2 0 0))(T (pol 3 0 0))(G (pol 5 0 0)))")
-        self.wait_until(lambda: bool(self.balls and self.markings and self.observations))
+        self.wait_until(lambda: bool(self.balls and self.markings and self.observations and self.camera_infos))
         ball = self.balls[-1]
+        info = self.camera_infos[-1]
+        self.assertEqual(info.header, ball.header)
+        self.assertEqual((info.width, info.height), (672, 376))
+        self.assertAlmostEqual(info.k[0], 362.6533508300781)
         self.assertEqual(ball.header.stamp.sec, 1)
         self.assertEqual(ball.header.stamp.nanosec, 250_000_000)
         self.assertEqual(ball.header.frame_id, "dancer_camera_optical_frame")

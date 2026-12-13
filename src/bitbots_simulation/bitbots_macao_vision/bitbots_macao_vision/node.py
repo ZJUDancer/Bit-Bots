@@ -3,6 +3,10 @@
 import json
 import struct
 import time
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from bitbots_mujoco_sim.rcssservermj_camera import native_camera_intrinsics
 from collections import deque
 
 import rclpy
@@ -12,7 +16,7 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.time import Time
-from sensor_msgs.msg import PointCloud2, PointField
+from sensor_msgs.msg import CameraInfo, PointCloud2, PointField
 from soccer_vision_3d_msgs.msg import Ball, BallArray, MarkingArray, MarkingIntersection, Robot, RobotArray
 from std_msgs.msg import Header, String
 from tf2_geometry_msgs import do_transform_point
@@ -45,6 +49,9 @@ class VisionAdapter(Node):
             "status": (String, "rcss/vision_status"),
         }
         self.publishers_by_kind = {key: self.create_publisher(kind, topic, 5) for key, (kind, topic) in topics.items()}
+        native_model = Path(get_package_share_directory("bitbots_mujoco_sim")) / "xml/pi_plus.xml"
+        self.camera_geometry = native_camera_intrinsics(native_model)
+        self.camera_info = self.create_publisher(CameraInfo, "zed/zed_node/rgb/camera_info", 1)
         self.cycles = 0
         self.visual_frames = 0
         self.last_error = None
@@ -101,6 +108,13 @@ class VisionAdapter(Node):
         return message
 
     def publish_visual(self, frame, header):
+        width, height, fx, fy, cx, cy = self.camera_geometry
+        self.camera_info.publish(CameraInfo(
+            header=header, width=width, height=height, distortion_model="plumb_bob", d=[0.0] * 5,
+            k=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0],
+            r=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            p=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+        ))
         balls = BallArray()
         balls.header = header
         for item in frame["balls"]:
