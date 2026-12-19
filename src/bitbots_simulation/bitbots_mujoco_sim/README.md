@@ -15,8 +15,7 @@ Use [Run the adapter by itself](#run-the-adapter-by-itself) to inspect the conne
 
 ## Start the server
 
-Use the paired `dancer-rcssservermj` branch `feat/macao-bitbots-model`, based on
-the confirmed `fix/HSL_features_Macao` revision documented above.
+Use the paired `dancer-rcssservermj` branch `feat/piplus-main-integration` based on the shared main server.
 Use its own Python 3.11 or newer environment in the **server repository root**.
 The adapter consumes the PiPlus `HJ`, `quat`, `GYR`, and `ACC` motion perceptions.
 

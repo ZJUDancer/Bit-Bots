@@ -1,9 +1,15 @@
 # Canonical Macao adaptation
 
-Pair this client with server `fix/HSL_features_Macao` at `8800697` plus the
-single native PiPlus replacement. This supersedes the earlier **model-only
-baseline** investigation; its `GS + Pen` bridge and unbudgeted team-communication
-mode are not part of this branch.
+Use ZJUDancer/dancer-rcssservermj branch `feat/piplus-main-integration`
+with this client. It carries the native PiPlus model on the shared main server.
+From a built Linux workspace, start Small 4v4 with the paired executable:
+
+```sh
+pixi run -e default macao --server /path/to/dancer-rcssservermj/.venv/bin/rcssservermj
+```
+
+Add `--vision-mode rgbd` for rendered images. Wait for all players to confirm
+placement before pressing K (left kickoff) or J (right kickoff) in the viewer.
 
 ## Contract
 
@@ -14,12 +20,11 @@ No server-rule change is needed to run this roster.
 
 - Register `PiPlus`. Use native joint sensor/motor names, with existing ROS joint
   names and units unchanged. There is no old/new model auto-detection.
-- Beam only in Initial. Canonical GS serializes HOME then AWAY; the initial
-  first-half mapping places HOME left. Convert team-relative y to world y from
-  that ordering. Refuse non-first-half opening placement because the wire does
-  not expose arbitrary side changes. Do not infer side from live pose truth.
-- Send beam, RGB-D subscription and sync in one reply. Wait for fresh feedback
-  before publishing or initializing the pose hold.
+- Beam once during Initial in each regular or extra-time half. GS lists HOME
+  then AWAY. HOME starts on the left and changes sides at each standard switch.
+  Convert team-relative y to world y. The server handles x and yaw.
+- Send placement, any pending subscription, reset targets and one sync together.
+  Wait for fresh placement confirmation before publishing sensor feedback.
 - RGB-D uses the existing `rgbd` subscription and binary format. Transmit RGB
   and depth, then publish the existing image/CameraInfo topics and native optical
   TF. The model camera is taken from native `pi_plus.xml`, not K1's numbers.
@@ -48,45 +53,7 @@ set `MACAO_TEST_AGENT_ENDPOINT=HOST:PORT`, and run
 `test_canonical_server_tcp.py`. It registers simulated robots and controls head
 joints; it does not prove standing, walking, kicking or complete-match stability.
 
-### Recorded validation of this pair
-
-The isolated Linux run on the lab GPU machine used the existing Pixi default
-environment and a separate server runtime; the client dependency lock was unchanged.
-
-- The complete server suite passed: 146 passed, 7 skipped. The skipped optional
-  graphics checks are not counted as renderer acceptance.
-- The focused client checks passed: 104 tests covering native model dynamics,
-  optical TF, motor feedback, full GS conversion, Small roster/ball contracts,
-  four-player formation and launch composition.
-- The repository Pixi build task built the native motion, perception and match
-  dependency closure successfully (49 packages). The paired adaptation packages
-  were then rebuilt from this branch's sources.
-- The opt-in TCP check passed for both teams and received actual rendered frames.
-- `test/check_canonical_ros_network.py` passed at native camera resolution,
-  receiving real RGB, valid metric depth, CameraInfo, joint/IMU feedback, clocks
-  and full GameState over TCP and DDS. Head commands changed measured feedback.
-  The helper can use `--resolution` for a smaller diagnostic image.
-- The previously unavailable launch-composition checks now pass after building
-  the native package closure.
-- A real HCM/ONNX stand-walk-stop probe passed against unchanged canonical Small
-  physics. It ran for 30 simulation seconds, walked approximately 0.74 metres,
-  and stayed below approximately eight degrees of tilt throughout the probe.
-- An eight-client Small 4v4 RGB-D run reached Initial, Ready, Set and Playing in
-  every domain. All clients received images and produced real image detections,
-  line clouds, localization estimates and HCM commands. Four clients produced
-  kick-policy motor goals. No client exited during observation; maximum observed
-  tilt stayed below 24 degrees. This used a reduced camera resolution for the
-  multiplayer diagnostic; native resolution was checked separately above.
-
-The multiplayer probe is a short integration run, not a complete two-half match,
-localization-accuracy evaluation, goal-scoring test or kick-success benchmark.
-The presence of kick motor goals does not establish ball contact.
-
-The archived Windows export initially lost executable permissions and retained
-CRLF shebangs. Restore Git executable modes and LF script headers when transferring
-such an archive, then rebuild the affected native package. These were environment
-repairs, not changes to the robot, policy or team-communication implementation.
-The normal installation path is a Linux Git checkout.
+### Reproducing the integration checks
 
 The network helper commands the head while following measured body-joint angles;
 it deliberately does not run HCM or a balance policy. It records each depth frame

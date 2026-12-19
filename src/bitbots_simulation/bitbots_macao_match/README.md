@@ -112,7 +112,7 @@ diagnostic roster and the four-player match roster. For 5v5, use `--field
 hsl_m_26 --rules ma_26` and `macao_5v5.yaml` in the commands below.
 
 ```sh
-rcssservermj --field hsl_s_26 --rules sf_26 --teams BitBots AuditRival --sequential --auto-kickoff
+rcssservermj --field hsl_s_26 --rules sf_26 --sequential --sync --render
 ```
 
 Start the shared ROS router as above, then launch the matching roster with the
@@ -120,7 +120,7 @@ native teammate channel enabled:
 
 ```sh
 pixi run -e default ros2 run bitbots_macao_match run_team \
-  src/bitbots_simulation/bitbots_macao_match/config/macao_3v3.yaml \
+  src/bitbots_simulation/bitbots_macao_match/config/macao_4v4.yaml \
   --host "$MATCH_HOST" --port "$MATCH_PORT" --teamcom --logs "$MATCH_LOG_DIR"
 ```
 
@@ -129,11 +129,9 @@ robot configurations inline. Edit the team identity blocks to rename teams or
 change their numeric IDs. Edit a player's `role`, `position_number`, and
 team-relative `initial_pose` and `penalty_return_pose` in its own entry. The
 runner writes the effective per-player configurations next to the logs.
-For these complete rosters, `--auto-kickoff` waits for every player's configured
-initial placement before awarding the opening kickoff to the blue team and
-entering READY. The native Bit-Bots behavior walks to the active or passive
-role positions during the full READY interval. The referee then enters SET and
-releases play. Use a manual kickoff for rosters without configured initial placements.
+After every client confirms Initial placement, use K or J in the server
+viewer to start the kickoff. The referee progresses through Ready and Set
+before releasing play.
 On Windows with WSL, build and run both checkouts from the Linux filesystem
 (for example, under `~/src`). The multi-robot MuJoCo scene loads its meshes
 from the server checkout while players join.
@@ -193,9 +191,8 @@ motion feedback, referee information and the selected vision input.
 
 The TCP envelope is a four-byte big-endian length followed by one payload.
 Text uses UTF-8, and RGB-D v1 uses a little-endian header and depth samples.
-The paired server is on the `feat/macao-match-integration` branch of
-[dancer-rcssservermj](https://github.com/ZJUDancer/dancer-rcssservermj/tree/feat/macao-match-integration).
-It includes the perception clock precision fix in `src/rcsssmj/sim/simulation.py`.
+The paired server is on the `feat/piplus-main-integration` branch of
+[dancer-rcssservermj](https://github.com/ZJUDancer/dancer-rcssservermj/tree/feat/piplus-main-integration).
 The client's `startup_socket_timeout` launch argument covers initial scene
 preparation. The team runner defaults to 75 seconds for the first packet and
 30 seconds between packets to accommodate scene rebuilds as players join.
